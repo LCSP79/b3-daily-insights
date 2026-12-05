@@ -1,40 +1,40 @@
 /**
- * Spike: split history in the B3 supplement, and labels of big cash events.
+ * Spike: CVM open data (DFP/ITR) for P/L, P/VP and EV/EBITDA.
  *   npx tsx scripts/probe-dip.ts
  */
-import { fetchSupplement } from "../src/server/b3-events";
+import { unzipSync, strFromU8 } from "fflate";
 
-const BASE = "https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall";
-const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64");
+const BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC";
 
 async function main() {
-  for (const code of ["BBAS", "MGLU", "GRND", "LOGG", "ITSA", "WEGE"]) {
-    const r = await fetchSupplement(code, "company");
-    if (r.status !== "ok") {
-      console.log(`${code}: ${r.status}`);
-      continue;
-    }
-    const splits = r.events.filter((e) => e.kind !== "cash");
+  for (const url of [
+    `${BASE}/ITR/DADOS/itr_cia_aberta_2026.zip`,
+    `${BASE}/DFP/DADOS/dfp_cia_aberta_2025.zip`,
+  ]) {
+    const t0 = Date.now();
+    const res = await fetch(url);
+    const buf = new Uint8Array(await res.arrayBuffer());
     console.log(
-      `${code}: splits ${splits.map((e) => `${e.kind}@${e.exDate}x${"ratio" in e ? e.ratio : ""}`).join(" ")}`,
+      `\n=== ${url}: HTTP ${res.status}, ${(buf.length / 1e6).toFixed(1)} MB in ${Date.now() - t0} ms`,
     );
-  }
-  for (const [name, n] of [
-    ["GRENDENE", 30],
-    ["LOG COM PROP", 30],
-    ["BRASIL", 12],
-  ] as const) {
-    const res = await fetch(
-      `${BASE}/GetListedCashDividends/${b64({ language: "pt-br", pageNumber: 1, pageSize: n, tradingName: name })}`,
-    );
-    let j: unknown = JSON.parse(await res.text());
-    if (typeof j === "string") j = JSON.parse(j);
-    const rows = (j as { results: Record<string, string>[] }).results;
-    console.log(`\n${name}:`);
-    for (const r of rows)
-      console.log(
-        `  ${r.lastDatePriorEx} ${r.typeStock} ${r.corporateAction} ${r.valueCash} price ${r.closingPricePriorExDate} pct ${r.corporateActionPrice}`,
-      );
+    if (!res.ok) continue;
+    const files = unzipSync(buf);
+    for (const [name, data] of Object.entries(files)) {
+      const text = new TextDecoder("latin1").decode(data);
+      const lines = text.split("\n");
+      console.log(`  ${name}: ${(data.length / 1e6).toFixed(1)} MB, ${lines.length} lines`);
+      if (
+        /(DRE_con|BPP_con|BPA_con|DFC_MI_con|composicao_capital|_cia_aberta_20\d\d\.csv)/.test(name)
+      ) {
+        console.log(`    ${lines[0]}`);
+        // Petrobras (CD_CVM 9512) sample rows
+        const sample = lines
+          .filter((l) => l.includes(";009512;") || l.includes(";9512;"))
+          .slice(0, 6);
+        for (const l of sample) console.log(`    ${l.slice(0, 300)}`);
+      }
+    }
+    void strFromU8;
   }
 }
 main();
