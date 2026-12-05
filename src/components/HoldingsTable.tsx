@@ -51,10 +51,16 @@ interface Props {
  * are grouped by type with subtotals; sorted, it is one flat list.
  */
 export function HoldingsTable({ rows, classes }: Props) {
-  const [cls, setCls] = useState<string | null>(null);
+  // Selected types; empty means all.
+  const [selected, setSelected] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 } | null>(null);
 
-  const visible = useMemo(() => rows.filter((r) => !cls || r.assetClass === cls), [rows, cls]);
+  const visible = useMemo(
+    () => rows.filter((r) => selected.length === 0 || selected.includes(r.assetClass)),
+    [rows, selected],
+  );
+  const toggleClass = (c: string) =>
+    setSelected((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]));
   const total = visible.reduce((s, r) => s + r.marketValue, 0);
   const weightOf = (r: PositionRow) => (total > 0 ? r.marketValue / total : 0);
 
@@ -88,14 +94,21 @@ export function HoldingsTable({ rows, classes }: Props) {
     <>
       <div className="filters">
         <div className="toggle" role="group" aria-label="Tipo de ativo">
-          {[null, ...classes].map((c) => (
+          <button
+            type="button"
+            aria-pressed={selected.length === 0}
+            onClick={() => setSelected([])}
+          >
+            Todos
+          </button>
+          {classes.map((c) => (
             <button
-              key={c ?? "todos"}
+              key={c}
               type="button"
-              aria-pressed={cls === c}
-              onClick={() => setCls(c)}
+              aria-pressed={selected.includes(c)}
+              onClick={() => toggleClass(c)}
             >
-              {c ? classLabel(c) : "Todos"}
+              {classLabel(c)}
             </button>
           ))}
         </div>
@@ -135,7 +148,16 @@ export function HoldingsTable({ rows, classes }: Props) {
               return (
                 <GroupRows
                   key={g.cls ?? "all"}
-                  label={g.cls ? classLabel(g.cls) : cls ? classLabel(cls) : "Todos"}
+                  label={
+                    g.cls
+                      ? classLabel(g.cls)
+                      : selected.length
+                        ? classes
+                            .filter((c) => selected.includes(c))
+                            .map(classLabel)
+                            .join(" + ")
+                        : "Todos"
+                  }
                   rows={g.rows}
                   value={value}
                   pnl={pnl}
@@ -150,7 +172,8 @@ export function HoldingsTable({ rows, classes }: Props) {
         </table>
       </div>
       <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-        Peso em relação ao que está filtrado. Clique no título de uma coluna para ordenar.
+        Marque um ou mais tipos (clique de novo para desmarcar). Peso em relação ao que está
+        filtrado. Clique no título de uma coluna para ordenar.
       </p>
     </>
   );
