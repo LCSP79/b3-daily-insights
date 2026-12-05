@@ -12,6 +12,7 @@ import {
   PROJECTION_YEARS,
 } from "@/server/portfolio";
 import { Nav } from "@/components/Nav";
+import { SortableTable } from "@/components/SortableTable";
 import { ProjectionChart, type YearPoint } from "./ProjectionChart";
 
 export default function ProjecaoPage() {
@@ -59,32 +60,29 @@ async function Projecao() {
           </small>
         </h2>
         <ProjectionChart scenarios={scenarios} labelled={PROJECTION_YEARS.map(String)} />
-        <div className="scroll-x" style={{ marginTop: "1rem" }}>
-          <table className="num">
-            <thead>
-              <tr>
-                <th>Fim de</th>
-                <th className="n">Aportado até lá</th>
-                {scenarios.map((s) => (
-                  <th className="n" key={s.id}>
-                    {s.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {PROJECTION_YEARS.map((year) => (
-                <tr key={year}>
-                  <td>{year}</td>
-                  <td className="n">{formatBRL(at(p.fixed, year)!.contributed)}</td>
-                  {p.focusPts ? (
-                    <td className="n">{formatBRL(at(p.focusPts, year)!.value)}</td>
-                  ) : null}
-                  <td className="n">{formatBRL(at(p.fixed, year)!.value)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div style={{ marginTop: "1rem" }}>
+          <SortableTable
+            columns={[
+              { label: "Fim de" },
+              { label: "Aportado até lá", numeric: true, desc: true },
+              ...(p.focusPts ? [{ label: "Focus (base)", numeric: true, desc: true }] : []),
+              { label: fixedLabel, numeric: true, desc: true },
+            ]}
+            rows={PROJECTION_YEARS.map((year) => {
+              const f = at(p.fixed, year)!;
+              const fo = at(p.focusPts, year);
+              return {
+                key: String(year),
+                sort: [year, f.contributed, ...(fo ? [fo.value] : []), f.value],
+                cells: [
+                  String(year),
+                  formatBRL(f.contributed),
+                  ...(fo ? [formatBRL(fo.value)] : []),
+                  formatBRL(f.value),
+                ],
+              };
+            })}
+          />
         </div>
       </section>
 

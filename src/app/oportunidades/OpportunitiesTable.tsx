@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
 
 export interface OpportunityRow {
@@ -216,15 +216,77 @@ function sortRows(rows: OpportunityRow[], col: Column | null, dir: 1 | -1) {
   });
 }
 
-/** Opportunities, then holdings outside the list; each part sorts on its own. */
+const HIDDEN_KEY = "oportunidades:colunas-ocultas";
+const KIND_ORDER = ["stock", "unit", "fii"];
+const HIDDEN_EVENT = "oportunidades:colunas";
+let memoryHidden = "[]";
+
+/** Hidden columns live in this browser's storage, read without a render-time effect. */
+function readHidden(): string {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) ?? memoryHidden;
+  } catch {
+    return memoryHidden;
+  }
+}
+
+function subscribeHidden(onChange: () => void) {
+  window.addEventListener(HIDDEN_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(HIDDEN_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function writeHidden(next: string[]) {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+  } catch {
+    // Storage unavailable: the choice lasts until the page reloads.
+    memoryHidden = JSON.stringify(next);
+  }
+  window.dispatchEvent(new Event(HIDDEN_EVENT));
+}
+
+function parseHidden(raw: string): string[] {
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Opportunities, then holdings outside the list; each part sorts on its own.
+ * Filter by asset type and choose the columns (remembered in this browser).
+ */
 export function OpportunitiesTable({
-  hits,
-  held,
+  hits: allHits,
+  held: allHeld,
 }: {
   hits: OpportunityRow[];
   held: OpportunityRow[];
 }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "rank", dir: 1 });
+  const [kinds, setKinds] = useState<string[]>([]);
+  const hidden = parseHidden(useSyncExternalStore(subscribeHidden, readHidden, () => "[]"));
+  const saveHidden = writeHidden;
+
+  const columns = COLUMNS.filter((c) => !hidden.includes(c.key));
+  const available = [...new Set([...allHits, ...allHeld].map((r) => r.kind))].sort(
+    (a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b),
+  );
+  const hits = useMemo(
+    () => allHits.filter((r) => kinds.length === 0 || kinds.includes(r.kind)),
+    [allHits, kinds],
+  );
+  const held = useMemo(
+    () => allHeld.filter((r) => kinds.length === 0 || kinds.includes(r.kind)),
+    [allHeld, kinds],
+  );
+
   const col = COLUMNS.find((c) => c.key === sort.key) ?? null;
   const top = useMemo(() => sortRows(hits, col, sort.dir), [hits, col, sort.dir]);
   const bottom = useMemo(
@@ -240,58 +302,107 @@ export function OpportunitiesTable({
     );
 
   return (
-    <div className="scroll-x">
-      <table className="num sortable">
-        <thead>
-          <tr>
-            {COLUMNS.map((c) => (
-              <th
-                key={c.key}
-                className={c.numeric ? "n" : undefined}
-                aria-sort={
-                  sort.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"
-                }
-                title={c.title}
-              >
-                <button type="button" onClick={() => toggle(c)}>
-                  {c.label}
-                  <span aria-hidden="true" className="sort-mark">
-                    {sort.key === c.key ? (sort.dir === 1 ? "▲" : "▼") : ""}
-                  </span>
-                </button>
-              </th>
+    <>
+      <div className="filters">
+        <div className="toggle" role="group" aria-label="Tipo de ativo">
+          <button type="button" aria-pressed={kinds.length === 0} onClick={() => setKinds([])}>
+            Todos
+          </button>
+          {available.map((k) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={kinds.includes(k)}
+              onClick={() =>
+                setKinds((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
+              }
+            >
+              {classLabel(k)}
+            </button>
+          ))}
+        </div>
+        <details className="col-chooser">
+          <summary>Colunas{hidden.length ? ` (${hidden.length} ocultas)` : ""}</summary>
+          <div className="col-chooser-panel">
+            {COLUMNS.filter((c) => c.key !== "ticker").map((c) => (
+              <label key={c.key} className="check">
+                <input
+                  type="checkbox"
+                  checked={!hidden.includes(c.key)}
+                  onChange={() =>
+                    saveHidden(
+                      hidden.includes(c.key)
+                        ? hidden.filter((k) => k !== c.key)
+                        : [...hidden, c.key],
+                    )
+                  }
+                />{" "}
+                {c.label}
+              </label>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {top.length === 0 ? (
+            {hidden.length ? (
+              <button type="button" className="link-button" onClick={() => saveHidden([])}>
+                Mostrar todas
+              </button>
+            ) : null}
+          </div>
+        </details>
+      </div>
+      <div className="scroll-x">
+        <table className="num sortable">
+          <thead>
             <tr>
-              <td colSpan={COLUMNS.length} className="muted">
-                Nenhum ativo passou em todas as regras hoje.
-              </td>
+              {columns.map((c) => (
+                <th
+                  key={c.key}
+                  className={c.numeric ? "n" : undefined}
+                  aria-sort={
+                    sort.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"
+                  }
+                  title={c.title}
+                >
+                  <button type="button" onClick={() => toggle(c)}>
+                    {c.label}
+                    <span aria-hidden="true" className="sort-mark">
+                      {sort.key === c.key ? (sort.dir === 1 ? "▲" : "▼") : ""}
+                    </span>
+                  </button>
+                </th>
+              ))}
             </tr>
-          ) : null}
-          {top.map((r) => (
-            <Row key={r.ticker} r={r} />
-          ))}
-          {bottom.length ? (
-            <tr className="sub">
-              <td colSpan={COLUMNS.length}>Já na sua carteira, fora da lista ({bottom.length})</td>
-            </tr>
-          ) : null}
-          {bottom.map((r) => (
-            <Row key={r.ticker} r={r} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {top.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="muted">
+                  Nenhum ativo passou em todas as regras{kinds.length ? " nesse filtro" : " hoje"}.
+                </td>
+              </tr>
+            ) : null}
+            {top.map((r) => (
+              <Row key={r.ticker} r={r} columns={columns} />
+            ))}
+            {bottom.length ? (
+              <tr className="sub">
+                <td colSpan={columns.length}>
+                  Já na sua carteira, fora da lista ({bottom.length})
+                </td>
+              </tr>
+            ) : null}
+            {bottom.map((r) => (
+              <Row key={r.ticker} r={r} columns={columns} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
-function Row({ r }: { r: OpportunityRow }) {
+function Row({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
   return (
     <tr>
-      {COLUMNS.map((c) => (
+      {columns.map((c) => (
         <td key={c.key} className={c.numeric ? "n" : undefined}>
           {c.render(r)}
         </td>

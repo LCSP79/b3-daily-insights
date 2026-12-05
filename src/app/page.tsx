@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/session";
@@ -10,6 +10,7 @@ import { Nav } from "@/components/Nav";
 import { LineChart } from "@/components/LineChart";
 import { Allocation } from "@/components/Allocation";
 import { HoldingsTable } from "@/components/HoldingsTable";
+import { SortableTable } from "@/components/SortableTable";
 import { monthLabel } from "@/components/chart-utils";
 import { lastClosedMonthLabel } from "@/core/fixed-income";
 
@@ -182,28 +183,24 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
               </p>
               <details className="table-view">
                 <summary>Ver tabela</summary>
-                <div className="scroll-x">
-                  <table className="num">
-                    <thead>
-                      <tr>
-                        <th>Mês</th>
-                        <th className="n">Aportes líquidos</th>
-                        <th className="n">Só CDI</th>
-                        <th className="n">Patrimônio real</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {months.map((m) => (
-                        <tr key={m.month}>
-                          <td>{monthLabel(m.month)}</td>
-                          <td className="n">{formatBRL(m.contributed)}</td>
-                          <td className="n">{formatBRL(m.shadow)}</td>
-                          <td className="n">{m.real !== null ? formatBRL(m.real) : "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <SortableTable
+                  columns={[
+                    { label: "Mês" },
+                    { label: "Aportes líquidos", numeric: true, desc: true },
+                    { label: "Só CDI", numeric: true, desc: true },
+                    { label: "Patrimônio real", numeric: true, desc: true },
+                  ]}
+                  rows={months.map((m) => ({
+                    key: m.month,
+                    sort: [m.month, m.contributed, m.shadow, m.real],
+                    cells: [
+                      monthLabel(m.month),
+                      formatBRL(m.contributed),
+                      formatBRL(m.shadow),
+                      m.real !== null ? formatBRL(m.real) : "—",
+                    ],
+                  }))}
+                />
               </details>
             </>
           ) : (
@@ -220,49 +217,45 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
 
         <section className="card">
           <h2>Por corretora</h2>
-          <div className="scroll-x">
-            <table className="num">
-              <thead>
-                <tr>
-                  <th>Corretora</th>
-                  <th className="n">Valor</th>
-                  <th className="n">Aportado</th>
-                  <th className="n">Resultado</th>
-                  <th className="n">Peso</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.byAccount.map((a) => (
-                  <tr key={a.account}>
-                    <td>
-                      {a.account}
-                      <div className="muted" style={{ fontSize: "0.75rem" }}>
-                        {[
-                          a.marketValue ? `renda variável ${formatBRL(a.marketValue)}` : null,
-                          a.fixedIncome ? `renda fixa ${formatBRL(a.fixedIncome)}` : null,
-                          a.cash ? `saldo ${formatBRL(a.cash)}` : null,
-                          a.receivable ? `proventos a receber ${formatBRL(a.receivable)}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    </td>
-                    <td className="n">{formatBRL(a.value)}</td>
-                    <td className="n">{formatBRL(a.contributed)}</td>
-                    <td className={`n ${sign(a.gain)}`}>
-                      {formatSignedBRL(a.gain)}
-                      {a.contributed > 0 ? (
-                        <div style={{ fontSize: "0.75rem" }}>
-                          {formatSignedPct(a.gain / a.contributed)}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="n">{formatPct(a.weight)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SortableTable
+            columns={[
+              { label: "Corretora" },
+              { label: "Valor", numeric: true, desc: true },
+              { label: "Aportado", numeric: true, desc: true },
+              { label: "Resultado", numeric: true, desc: true },
+              { label: "Peso", numeric: true, desc: true },
+            ]}
+            rows={d.byAccount.map((a) => ({
+              key: a.account,
+              sort: [a.account, a.value, a.contributed, a.gain, a.weight],
+              cells: [
+                <Fragment key="c0">
+                  {a.account}
+                  <div className="muted" style={{ fontSize: "0.75rem" }}>
+                    {[
+                      a.marketValue ? `renda variável ${formatBRL(a.marketValue)}` : null,
+                      a.fixedIncome ? `renda fixa ${formatBRL(a.fixedIncome)}` : null,
+                      a.cash ? `saldo ${formatBRL(a.cash)}` : null,
+                      a.receivable ? `proventos a receber ${formatBRL(a.receivable)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </Fragment>,
+                formatBRL(a.value),
+                formatBRL(a.contributed),
+                <span key="g" className={sign(a.gain)}>
+                  {formatSignedBRL(a.gain)}
+                  {a.contributed > 0 ? (
+                    <div style={{ fontSize: "0.75rem" }}>
+                      {formatSignedPct(a.gain / a.contributed)}
+                    </div>
+                  ) : null}
+                </span>,
+                formatPct(a.weight),
+              ],
+            }))}
+          />
           <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
             Aportado = aportes menos retiradas de cada conta.
           </p>
@@ -284,26 +277,24 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           )}
           <h2 style={{ marginTop: "1.25rem" }}>Próximas data-com</h2>
           {d.upcoming.length ? (
-            <table className="num">
-              <thead>
-                <tr>
-                  <th>Ativo</th>
-                  <th>Data-ex</th>
-                  <th className="n">Por cota</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.upcoming.slice(0, 8).map((u) => (
-                  <tr key={`${u.ticker}-${u.exDate}-${u.amountPerUnit}`}>
-                    <td>
-                      {u.ticker} <span className="muted">{u.kind}</span>
-                    </td>
-                    <td>{formatDate(u.exDate)}</td>
-                    <td className="n">{formatBRL(u.amountPerUnit)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <SortableTable
+              columns={[
+                { label: "Ativo" },
+                { label: "Data-ex" },
+                { label: "Por cota", numeric: true, desc: true },
+              ]}
+              rows={d.upcoming.slice(0, 8).map((u) => ({
+                key: `${u.ticker}-${u.exDate}-${u.amountPerUnit}`,
+                sort: [u.ticker, u.exDate, u.amountPerUnit],
+                cells: [
+                  <Fragment key="c1">
+                    {u.ticker} <span className="muted">{u.kind}</span>
+                  </Fragment>,
+                  formatDate(u.exDate),
+                  formatBRL(u.amountPerUnit),
+                ],
+              }))}
+            />
           ) : (
             <p className="muted">Nenhuma anunciada para os próximos 45 dias.</p>
           )}
@@ -322,104 +313,146 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
               Renda fixa, saldo e proventos a receber
               <small>{formatBRL(d.fixedIncomeTotal + d.cash + d.receivablesTotal)}</small>
             </h2>
-            <div className="scroll-x">
-              <table className="num">
-                <thead>
-                  <tr>
-                    <th>Título</th>
-                    <th>Taxa</th>
-                    <th>Aplicação</th>
-                    <th>Vencimento</th>
-                    <th className="n">Aplicado</th>
-                    <th className="n">Valor</th>
-                    <th className="n">No dia</th>
-                    <th className="n">{lastMonth}</th>
-                    <th className="n">{lastMonth} bruto</th>
-                    <th className="n">{lastMonth} líquido</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.fixedIncome.map((f) => (
-                    <tr key={f.lot.id}>
-                      <td>
-                        {f.label}
-                        {f.lot.taxExempt ? <span className="muted"> · isento</span> : null}
-                      </td>
-                      <td>{`${num.format(f.lot.pctOfCdi * 100)}% CDI`}</td>
-                      <td>{f.lot.applicationDate ? formatDate(f.lot.applicationDate) : "—"}</td>
-                      <td>{f.lot.maturity ? formatDate(f.lot.maturity) : "—"}</td>
-                      <td className="n">{f.lot.principal ? formatBRL(f.lot.principal) : "—"}</td>
-                      <td className="n">{formatBRL(f.value)}</td>
-                      <td className="n">{f.dayGain ? formatSignedBRL(f.dayGain) : "—"}</td>
-                      <td className="n">
-                        {f.lastMonthGain !== null ? formatSignedBRL(f.lastMonthGain) : "—"}
-                      </td>
-                      <td className="n">
-                        {f.lastMonthGain !== null && f.lastMonthBase
-                          ? formatPct2(f.lastMonthGain / f.lastMonthBase)
-                          : "—"}
-                      </td>
-                      <td
-                        className="n"
-                        title={
-                          f.irRate ? `IR de ${formatPct(f.irRate)} no vencimento` : "Isento de IR"
-                        }
-                      >
-                        {f.lastMonthGain !== null && f.lastMonthBase
-                          ? formatPct2((f.lastMonthGain * (1 - f.irRate)) / f.lastMonthBase)
-                          : "—"}
-                        <div className="muted" style={{ fontSize: "0.75rem" }}>
-                          {f.irRate ? `IR ${formatPct(f.irRate)}` : "isento"}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {d.cash > 0 ? (
-                    <tr>
-                      <td>Saldo em conta</td>
-                      <td colSpan={4} />
-                      <td className="n">{formatBRL(d.cash)}</td>
-                      <td colSpan={4} />
-                    </tr>
-                  ) : null}
-                  {d.receivables.length ? (
-                    <tr>
-                      <td>
-                        Proventos a receber
-                        <details className="table-view" style={{ marginTop: "0.25rem" }}>
-                          <summary>{d.receivables.length} lançamentos</summary>
-                          <ul className="plain">
-                            {d.receivables.map((r) => (
-                              <li key={`${r.ticker}-${r.dataCom}-${r.cashKind}`}>
-                                {r.ticker} · {r.cashKind}
-                                {r.paymentDate ? ` · paga ${formatDate(r.paymentDate)}` : ""} ·{" "}
-                                {formatBRL(r.gross)}
-                                {r.cashKind === "jcp" ? ` (líquido ≈ ${formatBRL(r.net)})` : ""}
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      </td>
-                      <td colSpan={4} />
-                      <td className="n">{formatBRL(d.receivablesTotal)}</td>
-                      <td colSpan={4} />
-                    </tr>
-                  ) : null}
-                  {d.fixedIncome.length ? (
-                    <tr className="sub">
-                      <td colSpan={5}>Total da renda fixa</td>
-                      <td className="n">{formatBRL(d.fixedIncomeTotal)}</td>
-                      <td className="n">
-                        {formatSignedBRL(d.fixedIncome.reduce((s, f) => s + f.dayGain, 0))}
-                      </td>
-                      <td className="n">{formatSignedBRL(monthGain)}</td>
-                      <td className="n">{monthBase ? formatPct2(monthGain / monthBase) : "—"}</td>
-                      <td className="n">{monthBase ? formatPct2(monthNet / monthBase) : "—"}</td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
+            <SortableTable
+              columns={[
+                { label: "Título" },
+                { label: "Taxa", numeric: true, desc: true },
+                { label: "Aplicação" },
+                { label: "Vencimento" },
+                { label: "Aplicado", numeric: true, desc: true },
+                { label: "Valor", numeric: true, desc: true },
+                { label: "No dia", numeric: true, desc: true },
+                { label: lastMonth, numeric: true, desc: true },
+                { label: `${lastMonth} bruto`, numeric: true, desc: true },
+                { label: `${lastMonth} líquido`, numeric: true, desc: true },
+              ]}
+              rows={d.fixedIncome.map((f) => {
+                const gross =
+                  f.lastMonthGain !== null && f.lastMonthBase
+                    ? f.lastMonthGain / f.lastMonthBase
+                    : null;
+                const net = gross === null ? null : gross * (1 - f.irRate);
+                return {
+                  key: f.lot.id,
+                  sort: [
+                    f.label,
+                    f.lot.pctOfCdi,
+                    f.lot.applicationDate ?? null,
+                    f.lot.maturity ?? null,
+                    f.lot.principal ?? null,
+                    f.value,
+                    f.dayGain,
+                    f.lastMonthGain,
+                    gross,
+                    net,
+                  ],
+                  cells: [
+                    <Fragment key="c2">
+                      {f.label}
+                      {f.lot.taxExempt ? <span className="muted"> · isento</span> : null}
+                    </Fragment>,
+                    `${num.format(f.lot.pctOfCdi * 100)}% CDI`,
+                    f.lot.applicationDate ? formatDate(f.lot.applicationDate) : "—",
+                    f.lot.maturity ? formatDate(f.lot.maturity) : "—",
+                    f.lot.principal ? formatBRL(f.lot.principal) : "—",
+                    formatBRL(f.value),
+                    f.dayGain ? formatSignedBRL(f.dayGain) : "—",
+                    f.lastMonthGain !== null ? formatSignedBRL(f.lastMonthGain) : "—",
+                    gross !== null ? formatPct2(gross) : "—",
+                    <span
+                      key="net"
+                      title={
+                        f.irRate ? `IR de ${formatPct(f.irRate)} no vencimento` : "Isento de IR"
+                      }
+                    >
+                      {net !== null ? formatPct2(net) : "—"}
+                      <div className="muted" style={{ fontSize: "0.75rem" }}>
+                        {f.irRate ? `IR ${formatPct(f.irRate)}` : "isento"}
+                      </div>
+                    </span>,
+                  ],
+                };
+              })}
+              pinnedBottom={[
+                ...(d.cash > 0
+                  ? [
+                      {
+                        key: "cash",
+                        sort: [],
+                        cells: [
+                          "Saldo em conta",
+                          "",
+                          "",
+                          "",
+                          "",
+                          formatBRL(d.cash),
+                          "",
+                          "",
+                          "",
+                          "",
+                        ],
+                      },
+                    ]
+                  : []),
+                ...(d.receivables.length
+                  ? [
+                      {
+                        key: "receivables",
+                        sort: [],
+                        cells: [
+                          <Fragment key="c3">
+                            Proventos a receber
+                            <details className="table-view" style={{ marginTop: "0.25rem" }}>
+                              <summary>{d.receivables.length} lançamentos</summary>
+                              <ul className="plain">
+                                {d.receivables.map((r) => (
+                                  <li key={`${r.ticker}-${r.dataCom}-${r.cashKind}`}>
+                                    {r.ticker} · {r.cashKind}
+                                    {r.paymentDate
+                                      ? ` · paga ${formatDate(r.paymentDate)}`
+                                      : ""} · {formatBRL(r.gross)}
+                                    {r.cashKind === "jcp" ? ` (líquido ≈ ${formatBRL(r.net)})` : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          </Fragment>,
+                          "",
+                          "",
+                          "",
+                          "",
+                          formatBRL(d.receivablesTotal),
+                          "",
+                          "",
+                          "",
+                          "",
+                        ],
+                      },
+                    ]
+                  : []),
+                ...(d.fixedIncome.length
+                  ? [
+                      {
+                        key: "total",
+                        className: "sub",
+                        sort: [],
+                        cells: [
+                          "Total da renda fixa",
+                          "",
+                          "",
+                          "",
+                          "",
+                          formatBRL(d.fixedIncomeTotal),
+                          formatSignedBRL(d.fixedIncome.reduce((s, f) => s + f.dayGain, 0)),
+                          formatSignedBRL(monthGain),
+                          monthBase ? formatPct2(monthGain / monthBase) : "—",
+                          monthBase ? formatPct2(monthNet / monthBase) : "—",
+                        ],
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
               Ganhos em reais brutos. A variação líquida desconta dos CDBs o IR da faixa do
               vencimento (22,5% até 180 dias, 20% até 360, 17,5% até 720, 15% acima); LCA e LCI são

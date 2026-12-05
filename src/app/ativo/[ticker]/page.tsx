@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
@@ -18,6 +18,7 @@ import { DISCLAIMER } from "@/core/digest";
 import { getBars, latestQuoteDate, loadTransactions } from "@/server/store";
 import { eventsForTickers } from "@/server/jobs";
 import { Nav } from "@/components/Nav";
+import { SortableTable } from "@/components/SortableTable";
 import { LineChart, type Marker } from "@/components/LineChart";
 
 const RANGES = [
@@ -183,43 +184,44 @@ async function Ativo({ params, searchParams }: PageProps<"/ativo/[ticker]">) {
       {cash.length ? (
         <section className="card">
           <h2>Proventos</h2>
-          <div className="scroll-x">
-            <table className="num">
-              <thead>
-                <tr>
-                  <th>Tipo</th>
-                  <th>Data-com</th>
-                  <th>Pagamento</th>
-                  <th className="n">Por cota</th>
-                  {held ? <th className="n">Você recebe</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {cash.slice(0, 24).map((e) => {
-                  const atCom = mine.length
-                    ? computePositions(mine, { asOf: e.dataCom }).find((p) => p.ticker === ticker)
-                    : undefined;
-                  const units = atCom?.quantity ?? 0;
-                  return (
-                    <tr key={`${e.exDate}-${e.amount}-${e.cashKind}`}>
-                      <td>
-                        {KIND_LABEL[e.cashKind] ?? e.cashKind}
-                        {e.exDate > last ? <span className="muted"> · futuro</span> : null}
-                      </td>
-                      <td>{formatDate(e.dataCom)}</td>
-                      <td>{e.paymentDate ? formatDate(e.paymentDate) : "—"}</td>
-                      <td className="n">{formatBRL(e.amount)}</td>
-                      {held ? (
-                        <td className="n">{units > 0 ? formatBRL(units * e.amount) : "—"}</td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <SortableTable
+            columns={[
+              { label: "Tipo" },
+              { label: "Data-com" },
+              { label: "Pagamento" },
+              { label: "Por cota", numeric: true, desc: true },
+              ...(held ? [{ label: "Você recebe", numeric: true, desc: true }] : []),
+            ]}
+            rows={cash.slice(0, 24).map((e) => {
+              const atCom = mine.length
+                ? computePositions(mine, { asOf: e.dataCom }).find((p) => p.ticker === ticker)
+                : undefined;
+              const units = atCom?.quantity ?? 0;
+              const receive = units > 0 ? units * e.amount : null;
+              return {
+                key: `${e.exDate}-${e.amount}-${e.cashKind}`,
+                sort: [
+                  KIND_LABEL[e.cashKind] ?? e.cashKind,
+                  e.dataCom,
+                  e.paymentDate ?? null,
+                  e.amount,
+                  ...(held ? [receive] : []),
+                ],
+                cells: [
+                  <Fragment key="c0">
+                    {KIND_LABEL[e.cashKind] ?? e.cashKind}
+                    {e.exDate > last ? <span className="muted"> · futuro</span> : null}
+                  </Fragment>,
+                  formatDate(e.dataCom),
+                  e.paymentDate ? formatDate(e.paymentDate) : "—",
+                  formatBRL(e.amount),
+                  ...(held ? [receive !== null ? formatBRL(receive) : "—"] : []),
+                ],
+              };
+            })}
+          />
           <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-            Valores brutos por cota, informados pela B3. JCP tem 15% de IR retido na fonte.
+            Valores brutos por cota, informados pela B3. JCP tem 15% a 17,5% de IR retido na fonte.
           </p>
         </section>
       ) : null}

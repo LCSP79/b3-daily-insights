@@ -1,4 +1,5 @@
 import { formatBRL, formatPct } from "@/core/format";
+import { SortableTable } from "./SortableTable";
 import type { AllocationKey } from "@/server/portfolio";
 
 /** Fixed color per class: color follows the entity, never its rank. */
@@ -51,17 +52,18 @@ export function Allocation({ parts }: { parts: Part[] }) {
           </li>
         ))}
       </ul>
-      <table className="num">
-        <tbody>
-          {parts.map((p) => (
-            <tr key={p.key}>
-              <td>{p.label}</td>
-              <td className="n">{formatBRL(p.value)}</td>
-              <td className="n">{formatPct(p.weight)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <SortableTable
+        columns={[
+          { label: "Classe" },
+          { label: "Valor", numeric: true, desc: true },
+          { label: "Peso", numeric: true, desc: true },
+        ]}
+        rows={parts.map((p) => ({
+          key: p.key,
+          sort: [p.label, p.value, p.weight],
+          cells: [p.label, formatBRL(p.value), formatPct(p.weight)],
+        }))}
+      />
     </>
   );
 }
