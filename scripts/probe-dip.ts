@@ -3,13 +3,15 @@
  *   npx tsx scripts/probe-dip.ts
  */
 import { fetchSupplement } from "../src/server/b3-events";
-import { parseSupplement } from "../src/core/corporate-events";
 
 async function main() {
   for (const code of ["PETR", "BBAS", "ITSA", "TAEE", "CMIG", "VALE", "BBSE", "CSMG"]) {
     try {
-      const body = await fetchSupplement(code, "company");
-      const { events } = parseSupplement(body);
+      const r = await fetchSupplement(code, "company");
+      if (r.status !== "ok") {
+        console.log(`${code}: ${r.status} ${"message" in r ? r.message : ""}`);
+        continue;
+      }
       const cash = events
         .filter((e) => e.kind === "cash")
         .map((e) => e.exDate)
