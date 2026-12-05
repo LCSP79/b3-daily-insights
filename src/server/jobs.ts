@@ -13,7 +13,7 @@ import { computePositions, openPositions, type Transaction } from "@/core/positi
 import { parseTransactionsCsv } from "@/core/seed";
 import { buildDailyPosition, type Quote } from "@/core/report";
 import { generateInsights } from "@/core/insights";
-import { PROVISIONAL_RULES, runScreen, type Candidate } from "@/core/screen";
+import type { Candidate } from "@/core/screen";
 import { digestSubject, renderDigestText, type Digest } from "@/core/digest";
 import { parseDaily, parseYear, type DownloadOptions } from "./b3";
 import { fetchSupplement, type IssuerKind } from "./b3-events";
@@ -40,6 +40,7 @@ import {
   type AssetDoc,
 } from "./store";
 import { sendEmail, type SendEmail } from "./email";
+import { dipScreenForDigest } from "./opportunities";
 
 /* ------------------------------------------------------------------ */
 /* Ingest                                                              */
@@ -305,7 +306,7 @@ export function shareEventsAsTransactions(
   return out;
 }
 
-function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
+export function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
   return events.map((e) =>
     e.kind === "cash"
       ? { exDate: e.exDate, kind: "cash" as const, amountPerUnit: e.amount }
@@ -319,10 +320,9 @@ function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
 
 /** Build the three-section digest for a session from what is in the database. */
 export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> {
-  const { position, insights, held } = await buildHoldings(db, sessionDate);
-  const screen = runScreen(await screenCandidates(db, sessionDate), PROVISIONAL_RULES, {
-    excludeTickers: new Set(held),
-  });
+  const { position, insights } = await buildHoldings(db, sessionDate);
+  // The owner's buy-the-dip rules (approved 06/12/2026); see src/core/dip.ts.
+  const screen = await dipScreenForDigest(db, sessionDate);
   return { sessionDate, position, insights, screen };
 }
 
@@ -343,7 +343,7 @@ export interface Receivable {
   paymentDate?: string;
   units: number;
   gross: number;
-  /** After the 15% withheld on JCP; other proventos are exempt. */
+  /** Estimate after the 15% withheld on JCP (some JCP now withhold 17,5%); other proventos are exempt. */
   net: number;
 }
 
@@ -413,7 +413,7 @@ export async function buildHoldings(
       total += units * e.amount;
       const pending = e.paymentDate
         ? e.paymentDate > cashAsOf
-        : e.dataCom > addDays(sessionDate, -60);
+        : e.dataCom > addDays(sessionDate, -400); // payment date not set yet
       if (pending && units > 0) {
         const gross = units * e.amount;
         receivables.push({

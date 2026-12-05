@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import {
+  evaluateDip,
+  lastVsAverage,
+  monthsWithCash,
+  yearsWithCash,
+  type DipMetrics,
+} from "@/core/dip";
+
+const base: DipMetrics = {
+  ticker: "XXXX3",
+  kind: "stock",
+  close: 10,
+  avgVolume20d: 50_000_000,
+  listedSince: "2016-01-04",
+  inRecovery: false,
+  drawdown52w: -0.3,
+  highDate: "2026-05-01",
+  newLowLast5: false,
+  benchmarkSinceHigh: -0.05,
+  yearsWithProventos: 5,
+  monthsPaid12: null,
+  lastVsAverage: null,
+  dividendYield12m: 0.08,
+  return3m: -0.2,
+  return6m: -0.25,
+  returnYtd: -0.28,
+  return12m: -0.1,
+};
+const today = "2026-12-04";
+
+describe("buy-the-dip rules", () => {
+  it("passes a liquid, fallen, steady payer whose fall has paused", () => {
+    const r = evaluateDip(base, today);
+    expect(r.passes).toBe(true);
+    expect(r.failed).toEqual([]);
+    expect(r.specificFall).toBe(true); // -30% vs BOVA11 -5%
+    expect(r.score).toBeCloseTo(0.38, 9);
+  });
+
+  it("explains every failure in plain words", () => {
+    const r = evaluateDip(
+      {
+        ...base,
+        avgVolume20d: 4_000_000,
+        drawdown52w: -0.12,
+        newLowLast5: true,
+        yearsWithProventos: 2,
+        dividendYield12m: 0.03,
+        listedSince: "2025-02-01",
+        inRecovery: true,
+      },
+      today,
+    );
+    expect(r.passes).toBe(false);
+    expect(r.failed).toEqual([
+      "volume R$ 4,0 mi/dia",
+      "negociada há menos de 3 anos",
+      "em recuperação judicial/extrajudicial",
+      "queda de só 12,0% da máxima",
+      "ainda fazendo nova mínima",
+      "proventos em 2 de 5 anos",
+      "DY 3,0%",
+    ]);
+  });
+
+  it("does not pass with missing data, and says which rule lacked it", () => {
+    const r = evaluateDip({ ...base, yearsWithProventos: null }, today);
+    expect(r.passes).toBe(false);
+    expect(r.missing).toHaveLength(1);
+  });
+
+  it("FIIs use their own rules: R$ 2 mi, 10% fall, 12 months paid, no big cut", () => {
+    const fii: DipMetrics = {
+      ...base,
+      kind: "fii",
+      avgVolume20d: 3_000_000,
+      drawdown52w: -0.11,
+      newLowLast5: true, // the brake is a stock rule
+      yearsWithProventos: null,
+      dividendYield12m: 0.02, // DY rule is for stocks
+      monthsPaid12: 12,
+      lastVsAverage: 0.85,
+    };
+    expect(evaluateDip(fii, today).passes).toBe(true);
+    expect(evaluateDip({ ...fii, monthsPaid12: 11 }, today).failed).toEqual([
+      "rendimento em 11 de 12 meses",
+    ]);
+    expect(evaluateDip({ ...fii, lastVsAverage: 0.7 }, today).failed).toEqual([
+      "rendimento 30,0% abaixo da média",
+    ]);
+  });
+});
+
+describe("metric helpers", () => {
+  it("counts years with proventos among the last 5 closed years", () => {
+    expect(
+      yearsWithCash(["2021-05-01", "2022-05-01", "2022-11-01", "2024-03-01", "2026-01-01"], today),
+    ).toBe(3);
+  });
+
+  it("counts months with an ex-date among the 12 closed months", () => {
+    const monthly = Array.from({ length: 13 }, (_, k) => {
+      const d = new Date(Date.UTC(2025, 10 + k, 5)); // Nov/25 … Nov/26
+      return d.toISOString().slice(0, 10);
+    });
+    expect(monthsWithCash(monthly, today)).toBe(12); // Dec/25 … Nov/26
+    expect(
+      monthsWithCash(
+        monthly.filter((d) => !d.startsWith("2026-07")),
+        today,
+      ),
+    ).toBe(11);
+  });
+
+  it("compares the last rendimento with the 12-month average", () => {
+    const ev = [
+      { exDate: "2026-09-01", amount: 1 },
+      { exDate: "2026-10-01", amount: 1 },
+      { exDate: "2026-11-01", amount: 0.7 },
+    ];
+    expect(lastVsAverage(ev, today)).toBeCloseTo(0.7 / 0.9, 9);
+  });
+});

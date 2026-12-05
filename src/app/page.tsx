@@ -393,8 +393,8 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                               <li key={`${r.ticker}-${r.dataCom}-${r.cashKind}`}>
                                 {r.ticker} · {r.cashKind}
                                 {r.paymentDate ? ` · paga ${formatDate(r.paymentDate)}` : ""} ·{" "}
-                                {formatBRL(r.net)}
-                                {r.cashKind === "jcp" ? " líquido" : ""}
+                                {formatBRL(r.gross)}
+                                {r.cashKind === "jcp" ? ` (líquido ≈ ${formatBRL(r.net)})` : ""}
                               </li>
                             ))}
                           </ul>
@@ -424,9 +424,10 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
               Ganhos em reais brutos. A variação líquida desconta dos CDBs o IR da faixa do
               vencimento (22,5% até 180 dias, 20% até 360, 17,5% até 720, 15% acima); LCA e LCI são
               isentas. Proventos a receber: data-com passada e pagamento depois do saldo informado
-              pela XP; JCP já sem os 15% de IR. &quot;No dia&quot; usa o CDI do último dia publicado
-              pelo Banco Central; o mês fechado vai do último dia do mês anterior ao último dia do
-              mês. Valores pelo último valor mostrado pela XP
+              pela XP, em valor bruto, como a XP soma no patrimônio (o JCP tem 15% a 17,5% de IR na
+              fonte). &quot;No dia&quot; usa o CDI do último dia publicado pelo Banco Central; o mês
+              fechado vai do último dia do mês anterior ao último dia do mês. Valores pelo último
+              valor mostrado pela XP
               {d.fixedIncome[0]?.lot.lastValueDate
                 ? ` (${formatDate(d.fixedIncome[0].lot.lastValueDate)})`
                 : ""}

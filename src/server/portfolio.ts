@@ -192,7 +192,7 @@ export function summarizeAccounts(
   rows: readonly { account: string; marketValue: number }[],
   fixedIncome: readonly { lot: { account: string; product: string }; value: number }[],
   flows: readonly { account: string; amount: number }[],
-  receivables: readonly { account: string; net: number }[] = [],
+  receivables: readonly { account: string; gross: number }[] = [],
 ): AccountSummary[] {
   const map = new Map<string, AccountSummary>();
   const get = (account: string) => {
@@ -219,7 +219,7 @@ export function summarizeAccounts(
     else get(f.lot.account).fixedIncome += f.value;
   }
   for (const f of flows) get(f.account).contributed += f.amount;
-  for (const r of receivables) get(r.account).receivable += r.net;
+  for (const r of receivables) get(r.account).receivable += r.gross;
   const list = [...map.values()];
   const total = list.reduce((s, a) => s + a.marketValue + a.fixedIncome + a.cash + a.receivable, 0);
   for (const a of list) {
@@ -238,7 +238,7 @@ export interface Dashboard {
   fixedIncome: (LotValue & { label: string })[];
   fixedIncomeTotal: number;
   cash: number;
-  /** Proventos with data-com passed and not yet in the cash figure (net of JCP tax). */
+  /** Proventos with data-com passed and not yet in the cash figure (gross, like XP). */
   receivables: Receivable[];
   receivablesTotal: number;
   total: number;
@@ -317,7 +317,8 @@ export async function buildDashboard(
 
   const holdings = holdingsView.position;
   const receivables = holdingsView.receivables;
-  const receivablesTotal = receivables.reduce((s, r) => s + r.net, 0);
+  // Gross, as XP counts them in its total (checked on XP's screen, 06/12/2026).
+  const receivablesTotal = receivables.reduce((s, r) => s + r.gross, 0);
   const total = holdings.total.marketValue + fixedIncomeTotal + cash + receivablesTotal;
 
   const flows: CashFlow[] = flowDocs

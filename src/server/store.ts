@@ -48,6 +48,8 @@ export interface AssetDoc {
   _id: string; // ticker
   kind: string;
   name: string;
+  /** BDI code of the latest quote; 07/08 = company in recovery (extrajudicial/judicial). */
+  bdi?: string;
   spec: string;
   isin: string;
   firstSeen: string;
@@ -176,7 +178,7 @@ export async function upsertAssets(db: Db, quotes: readonly CotahistQuote[]): Pr
     updateOne: {
       filter: { _id: q.ticker },
       update: {
-        $set: { kind: q.kind, name: q.shortName, spec: q.specification, isin: q.isin },
+        $set: { kind: q.kind, name: q.shortName, spec: q.specification, isin: q.isin, bdi: q.bdi },
         $max: { lastSeen: q.date },
         $min: { firstSeen: earliest.get(q.ticker)! },
       },

@@ -100,7 +100,7 @@ describe("per-account summary", () => {
 describe("per-account receivables", () => {
   it("keeps proventos receivable apart from cash", async () => {
     const { summarizeAccounts } = await import("@/server/portfolio");
-    const s = summarizeAccounts([], [], [], [{ account: "XP", net: 25 }]);
+    const s = summarizeAccounts([], [], [], [{ account: "XP", gross: 25 }]);
     expect(s[0]).toMatchObject({ account: "XP", receivable: 25, value: 25, cash: 0 });
   });
 });

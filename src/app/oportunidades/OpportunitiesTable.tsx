@@ -1,117 +1,243 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { classLabel, formatBRL, formatSignedPct, formatPct } from "@/core/format";
+import { useMemo, useState, type ReactNode } from "react";
+import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
 
 export interface OpportunityRow {
   ticker: string;
-  /** Short name from B3 (e.g. "PETROBRAS"). */
   name: string;
   kind: string;
   close: number;
-  /** Position in the screen's own ranking (1 = best). */
-  rank: number;
+  /** Position in the screen's ranking (1 = best); null for holdings outside the list. */
+  rank: number | null;
   held: boolean;
+  drawdown52w: number | null;
+  /** Fall minus BOVA11's over the same window (fraction, negative = worse). */
+  vsBenchmark: number | null;
+  specificFall: boolean;
+  newLowLast5: boolean | null;
+  dividendYield12m: number | null;
+  /** Stocks: years of 5; FIIs: months of 12. */
+  regularity: { count: number; of: number } | null;
+  avgVolume20d: number | null;
   return3m: number | null;
   return6m: number | null;
   returnYtd: number | null;
   return12m: number | null;
-  dividendYield12m: number | null;
-  avgVolume20d: number | null;
+  /** Why it is not on the list (holdings only). */
+  why: string[];
 }
 
-type Key = Exclude<keyof OpportunityRow, "held">;
-
-const COLUMNS: { key: Key; label: string; numeric: boolean; title?: string }[] = [
-  { key: "rank", label: "#", numeric: true, title: "Ordem do filtro" },
-  { key: "ticker", label: "Ativo", numeric: false },
-  { key: "name", label: "Empresa", numeric: false },
-  { key: "kind", label: "Tipo", numeric: false },
-  { key: "close", label: "Preço", numeric: true },
-  { key: "return3m", label: "3 meses", numeric: true },
-  { key: "return6m", label: "6 meses", numeric: true },
-  { key: "returnYtd", label: "No ano", numeric: true },
-  { key: "return12m", label: "12 meses", numeric: true },
-  {
-    key: "dividendYield12m",
-    label: "DY 12m",
-    numeric: true,
-    title: "Proventos de 12 meses ÷ preço",
-  },
-  {
-    key: "avgVolume20d",
-    label: "Volume/dia",
-    numeric: true,
-    title: "Média dos últimos 20 pregões",
-  },
-];
+interface Column {
+  key: string;
+  label: string;
+  title?: string;
+  numeric: boolean;
+  /** Value used to sort; null always goes last. */
+  value: (r: OpportunityRow) => number | string | null;
+  render: (r: OpportunityRow) => ReactNode;
+  /** First click sorts descending. */
+  desc?: boolean;
+}
 
 const mi = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const volume = (v: number) =>
   v >= 1e9 ? `R$ ${mi.format(v / 1e9)} bi` : `R$ ${mi.format(v / 1e6)} mi`;
 const sign = (v: number | null) => (v === null || v === 0 ? "" : v > 0 ? "up" : "down");
+const signed = (v: number | null) =>
+  v === null ? "—" : <span className={sign(v)}>{formatSignedPct(v)}</span>;
+const pp = (v: number) => `${v > 0 ? "+" : ""}${mi.format(v * 100)} p.p.`;
 
-function cell(row: OpportunityRow, key: Key) {
-  const v = row[key];
-  switch (key) {
-    case "ticker":
-      return (
-        <>
-          <Link href={`/ativo/${row.ticker}`}>{row.ticker}</Link>
-          {row.held ? <span className="muted"> · na carteira</span> : null}
-        </>
-      );
-    case "name":
-      return row.name || "—";
-    case "kind":
-      return classLabel(row.kind);
-    case "close":
-      return formatBRL(row.close);
-    case "rank":
-      return row.rank;
-    case "dividendYield12m":
-      return v === null ? "—" : formatPct(v as number);
-    case "avgVolume20d":
-      return v === null ? "—" : volume(v as number);
-    default:
-      return v === null ? (
+const COLUMNS: Column[] = [
+  {
+    key: "rank",
+    label: "#",
+    numeric: true,
+    title: "Ordem do filtro",
+    value: (r) => r.rank,
+    render: (r) => r.rank ?? "",
+  },
+  {
+    key: "ticker",
+    label: "Ativo",
+    numeric: false,
+    value: (r) => r.ticker,
+    render: (r) => (
+      <>
+        <Link href={`/ativo/${r.ticker}`}>{r.ticker}</Link>
+        {r.held && r.rank !== null ? <span className="muted"> · na carteira</span> : null}
+      </>
+    ),
+  },
+  {
+    key: "name",
+    label: "Empresa",
+    numeric: false,
+    value: (r) => r.name || null,
+    render: (r) => r.name || "—",
+  },
+  {
+    key: "kind",
+    label: "Tipo",
+    numeric: false,
+    value: (r) => r.kind,
+    render: (r) => classLabel(r.kind),
+  },
+  {
+    key: "close",
+    label: "Preço",
+    numeric: true,
+    value: (r) => r.close,
+    render: (r) => formatBRL(r.close),
+  },
+  {
+    key: "drawdown52w",
+    label: "Da máxima",
+    title: "Queda desde a máxima de 52 semanas (preço ajustado por proventos)",
+    numeric: true,
+    value: (r) => r.drawdown52w,
+    render: (r) => signed(r.drawdown52w),
+  },
+  {
+    key: "vsBenchmark",
+    label: "vs BOVA11",
+    title:
+      "Queda menos a do BOVA11 no mesmo período. Bem pior (−10 p.p.) = problema mais da empresa que do mercado",
+    numeric: true,
+    value: (r) => r.vsBenchmark,
+    render: (r) =>
+      r.vsBenchmark === null ? (
         "—"
       ) : (
-        <span className={sign(v as number)}>{formatSignedPct(v as number)}</span>
-      );
-  }
+        <>
+          {pp(r.vsBenchmark)}
+          {r.specificFall ? (
+            <div>
+              <span className="status warn">da empresa</span>
+            </div>
+          ) : null}
+        </>
+      ),
+  },
+  {
+    key: "newLowLast5",
+    label: "Freio",
+    title: "Sem nova mínima de 52 semanas nos últimos 5 pregões",
+    numeric: false,
+    value: (r) => (r.newLowLast5 === null ? null : r.newLowLast5 ? "b" : "a"),
+    render: (r) => (r.newLowLast5 === null ? "—" : r.newLowLast5 ? "nova mínima" : "ok"),
+  },
+  {
+    key: "dividendYield12m",
+    label: "DY 12m",
+    numeric: true,
+    desc: true,
+    value: (r) => r.dividendYield12m,
+    render: (r) => (r.dividendYield12m === null ? "—" : formatPct(r.dividendYield12m)),
+  },
+  {
+    key: "regularity",
+    label: "Regularidade",
+    title: "Ações: anos com proventos nos últimos 5. FIIs: meses com rendimento nos últimos 12",
+    numeric: true,
+    desc: true,
+    value: (r) => (r.regularity ? r.regularity.count / r.regularity.of : null),
+    render: (r) =>
+      r.regularity
+        ? `${r.regularity.count}/${r.regularity.of} ${r.regularity.of === 5 ? "anos" : "meses"}`
+        : "—",
+  },
+  {
+    key: "avgVolume20d",
+    label: "Volume/dia",
+    title: "Média dos últimos 20 pregões",
+    numeric: true,
+    desc: true,
+    value: (r) => r.avgVolume20d,
+    render: (r) => (r.avgVolume20d === null ? "—" : volume(r.avgVolume20d)),
+  },
+  {
+    key: "return3m",
+    label: "3 meses",
+    numeric: true,
+    value: (r) => r.return3m,
+    render: (r) => signed(r.return3m),
+  },
+  {
+    key: "return6m",
+    label: "6 meses",
+    numeric: true,
+    value: (r) => r.return6m,
+    render: (r) => signed(r.return6m),
+  },
+  {
+    key: "returnYtd",
+    label: "No ano",
+    numeric: true,
+    value: (r) => r.returnYtd,
+    render: (r) => signed(r.returnYtd),
+  },
+  {
+    key: "return12m",
+    label: "12 meses",
+    numeric: true,
+    value: (r) => r.return12m,
+    render: (r) => signed(r.return12m),
+  },
+  {
+    key: "health",
+    label: "Saúde (balanços)",
+    title:
+      "Lucro, ROE, dívida, margem e P/L (P/VP nos FIIs): entram quando os balanços da CVM forem carregados",
+    numeric: false,
+    value: () => null,
+    render: () => <span className="muted">pendente</span>,
+  },
+  {
+    key: "why",
+    label: "Por que não está na lista",
+    numeric: false,
+    value: (r) => (r.why.length ? r.why.join(", ") : null),
+    render: (r) => (r.why.length ? r.why.join(" · ") : ""),
+  },
+];
+
+function sortRows(rows: OpportunityRow[], col: Column | null, dir: 1 | -1) {
+  if (!col) return rows;
+  return [...rows].sort((a, b) => {
+    const x = col.value(a);
+    const y = col.value(b);
+    if (x === null && y === null) return 0;
+    if (x === null) return 1;
+    if (y === null) return -1;
+    const c = typeof x === "string" ? x.localeCompare(String(y)) : x - (y as number);
+    return c * dir;
+  });
 }
 
-/** Opportunities with every indicator; click a header to sort. */
-export function OpportunitiesTable({ rows }: { rows: OpportunityRow[] }) {
-  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "rank", dir: 1 });
+/** Opportunities, then holdings outside the list; each part sorts on its own. */
+export function OpportunitiesTable({
+  hits,
+  held,
+}: {
+  hits: OpportunityRow[];
+  held: OpportunityRow[];
+}) {
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "rank", dir: 1 });
+  const col = COLUMNS.find((c) => c.key === sort.key) ?? null;
+  const top = useMemo(() => sortRows(hits, col, sort.dir), [hits, col, sort.dir]);
+  const bottom = useMemo(
+    () => (sort.key === "rank" ? held : sortRows(held, col, sort.dir)),
+    [held, col, sort.key, sort.dir],
+  );
 
-  const sorted = useMemo(() => {
-    const out = [...rows];
-    out.sort((a, b) => {
-      const x = a[sort.key];
-      const y = b[sort.key];
-      // Missing values always go last, whatever the direction.
-      if (x === null && y === null) return 0;
-      if (x === null) return 1;
-      if (y === null) return -1;
-      const c = typeof x === "string" ? x.localeCompare(String(y)) : (x as number) - (y as number);
-      return c * sort.dir;
-    });
-    return out;
-  }, [rows, sort]);
-
-  // First click: returns ascending (biggest falls first), DY and volume
-  // descending, ranking and text ascending. A second click flips it.
-  const FIRST_DESC: Key[] = ["dividendYield12m", "avgVolume20d"];
-  function toggle(key: Key) {
+  const toggle = (c: Column) =>
     setSort((s) =>
-      s.key === key
-        ? { key, dir: s.dir === 1 ? -1 : 1 }
-        : { key, dir: FIRST_DESC.includes(key) ? -1 : 1 },
+      s.key === c.key
+        ? { key: c.key, dir: s.dir === 1 ? -1 : 1 }
+        : { key: c.key, dir: c.desc ? -1 : 1 },
     );
-  }
 
   return (
     <div className="scroll-x">
@@ -127,7 +253,7 @@ export function OpportunitiesTable({ rows }: { rows: OpportunityRow[] }) {
                 }
                 title={c.title}
               >
-                <button type="button" onClick={() => toggle(c.key)}>
+                <button type="button" onClick={() => toggle(c)}>
                   {c.label}
                   <span aria-hidden="true" className="sort-mark">
                     {sort.key === c.key ? (sort.dir === 1 ? "▲" : "▼") : ""}
@@ -138,17 +264,38 @@ export function OpportunitiesTable({ rows }: { rows: OpportunityRow[] }) {
           </tr>
         </thead>
         <tbody>
-          {sorted.map((r) => (
-            <tr key={r.ticker}>
-              {COLUMNS.map((c) => (
-                <td key={c.key} className={c.numeric ? "n" : undefined}>
-                  {cell(r, c.key)}
-                </td>
-              ))}
+          {top.length === 0 ? (
+            <tr>
+              <td colSpan={COLUMNS.length} className="muted">
+                Nenhum ativo passou em todas as regras hoje.
+              </td>
             </tr>
+          ) : null}
+          {top.map((r) => (
+            <Row key={r.ticker} r={r} />
+          ))}
+          {bottom.length ? (
+            <tr className="sub">
+              <td colSpan={COLUMNS.length}>Já na sua carteira, fora da lista ({bottom.length})</td>
+            </tr>
+          ) : null}
+          {bottom.map((r) => (
+            <Row key={r.ticker} r={r} />
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+function Row({ r }: { r: OpportunityRow }) {
+  return (
+    <tr>
+      {COLUMNS.map((c) => (
+        <td key={c.key} className={c.numeric ? "n" : undefined}>
+          {c.render(r)}
+        </td>
+      ))}
+    </tr>
   );
 }

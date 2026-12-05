@@ -1,0 +1,179 @@
+import type { Db } from "mongodb";
+import { adjustSeries, periodReturn, rangeOver } from "@/core/adjust";
+import { addDays, tradingDaysBetween } from "@/core/calendar";
+import { cashBetween, issuerCode, type CorporateEvent } from "@/core/corporate-events";
+import {
+  evaluateDip,
+  lastVsAverage,
+  monthsWithCash,
+  yearsWithCash,
+  type DipKind,
+  type DipMetrics,
+  type DipResult,
+} from "@/core/dip";
+import { computePositions, openPositions } from "@/core/positions";
+import type { ScreenResult } from "@/core/screen";
+import { eventsForTickers, toActions } from "./jobs";
+import { COLLECTIONS, fetchedIssuers, getBars, loadTransactions, type AssetDoc } from "./store";
+
+export const BENCHMARK = "BOVA11";
+const KINDS: DipKind[] = ["stock", "unit", "fii"];
+const RECOVERY_BDI = new Set(["07", "08"]);
+
+export interface DipRow extends DipResult {
+  name: string;
+  held: boolean;
+}
+
+export interface DipScreen {
+  sessionDate: string;
+  /** Every asset that passed, best first. */
+  hits: DipRow[];
+  /** Holdings that did not pass, with the reasons. */
+  heldOthers: DipRow[];
+  /** Assets examined after the liquidity pre-filter. */
+  examined: number;
+}
+
+/**
+ * Run the owner's buy-the-dip rules over the B3 universe. Liquidity is
+ * checked first on a month of bars; only liquid assets (and holdings) get
+ * the year of history and proventos needed by the other rules.
+ */
+export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScreen> {
+  const assets = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find({ kind: { $in: KINDS } })
+    .toArray();
+  const byTicker = new Map(assets.map((a) => [a._id, a]));
+
+  const held = new Set(
+    openPositions(computePositions(await loadTransactions(db), { asOf: sessionDate }))
+      .filter((p) => byTicker.has(p.ticker))
+      .map((p) => p.ticker),
+  );
+
+  // 1. Liquidity on the last 20 sessions.
+  const last20 = new Set(tradingDaysBetween(addDays(sessionDate, -40), sessionDate).slice(-20));
+  const month = await getBars(db, addDays(sessionDate, -40), sessionDate);
+  const volumes = new Map<string, number[]>();
+  for (const b of month) {
+    if (!byTicker.has(b.ticker) || !last20.has(b.date)) continue;
+    let v = volumes.get(b.ticker);
+    if (!v) volumes.set(b.ticker, (v = []));
+    v.push(b.volume);
+  }
+  const avgVolume = new Map<string, number>();
+  for (const [t, v] of volumes)
+    if (v.length >= 15) avgVolume.set(t, v.reduce((s, x) => s + x, 0) / v.length);
+  const liquid = [...avgVolume]
+    .filter(([t, v]) => v >= (byTicker.get(t)!.kind === "fii" ? 2_000_000 : 10_000_000))
+    .map(([t]) => t);
+  const tickers = [...new Set([...liquid, ...held])];
+
+  // 2. A year of bars and the proventos history for those.
+  const bars = await getBars(db, addDays(sessionDate, -380), sessionDate, [...tickers, BENCHMARK]);
+  const events = await eventsForTickers(db, tickers);
+  const fetched = await fetchedIssuers(db);
+  const series = new Map<string, { date: string; close: number }[]>();
+  for (const b of bars) {
+    let s = series.get(b.ticker);
+    if (!s) series.set(b.ticker, (s = []));
+    s.push({ date: b.date, close: b.close });
+  }
+  const bench = adjustSeries(series.get(BENCHMARK) ?? [], []);
+  const yearAgo = addDays(sessionDate, -365);
+  const yearEnd = `${Number(sessionDate.slice(0, 4)) - 1}-12-31`;
+
+  const results: DipRow[] = [];
+  for (const t of tickers) {
+    const a = byTicker.get(t)!;
+    const raw = series.get(t) ?? [];
+    if (raw.length === 0 || raw.at(-1)!.date !== sessionDate) {
+      if (!held.has(t)) continue;
+    }
+    // Without event data a split looks like a crash: leave those metrics unknown.
+    const known = fetched.has(issuerCode(t));
+    const ev = (events.get(t) ?? []) as CorporateEvent[];
+    const cash = ev.filter(
+      (e): e is Extract<CorporateEvent, { kind: "cash" }> => e.kind === "cash",
+    );
+    const adj = known ? adjustSeries(raw, toActions(ev)) : [];
+    const range = adj.length >= 120 ? rangeOver(adj, yearAgo, sessionDate) : null;
+    const lastAdj = adj.at(-1);
+    const last5 = adj.slice(-5).map((b) => b.date);
+    const r = (from: string) => (adj.length ? periodReturn(adj, from, sessionDate) : null);
+    const benchSinceHigh =
+      range && bench.length ? periodReturn(bench, range.highDate, sessionDate) : null;
+    const close = raw.at(-1)?.close ?? 0;
+
+    const m: DipMetrics = {
+      ticker: t,
+      kind: a.kind as DipKind,
+      close,
+      avgVolume20d: avgVolume.get(t) ?? null,
+      listedSince: a.firstSeen ?? null,
+      inRecovery: a.bdi ? RECOVERY_BDI.has(a.bdi) : null,
+      drawdown52w: range && lastAdj ? lastAdj.adjClose / range.high - 1 : null,
+      highDate: range?.highDate ?? null,
+      newLowLast5: range ? last5.includes(range.lowDate) : null,
+      benchmarkSinceHigh: benchSinceHigh,
+      yearsWithProventos:
+        known && a.kind !== "fii"
+          ? yearsWithCash(
+              cash.map((e) => e.exDate),
+              sessionDate,
+            )
+          : null,
+      monthsPaid12:
+        known && a.kind === "fii"
+          ? monthsWithCash(
+              cash.map((e) => e.exDate),
+              sessionDate,
+            )
+          : null,
+      lastVsAverage: known && a.kind === "fii" ? lastVsAverage(cash, sessionDate) : null,
+      dividendYield12m: known && close > 0 ? cashBetween(ev, yearAgo, sessionDate) / close : null,
+      return3m: r(addDays(sessionDate, -91)),
+      return6m: r(addDays(sessionDate, -182)),
+      returnYtd: r(yearEnd),
+      return12m: r(yearAgo),
+    };
+    results.push({ ...evaluateDip(m, sessionDate), name: a.name?.trim() ?? "", held: held.has(t) });
+  }
+
+  const hits = results.filter((x) => x.passes).sort((x, y) => y.score - x.score);
+  const heldOthers = results
+    .filter((x) => !x.passes && x.held)
+    .sort((x, y) => x.metrics.ticker.localeCompare(y.metrics.ticker));
+  return { sessionDate, hits, heldOthers, examined: tickers.length };
+}
+
+/** The list for the daily email: the 10 best, in the digest's format. */
+export async function dipScreenForDigest(db: Db, sessionDate: string): Promise<ScreenResult> {
+  const s = await runDipScreen(db, sessionDate);
+  const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
+  return {
+    ruleSetName: "comprar na queda",
+    provisional: false,
+    ruleLabels: [],
+    hits: s.hits.slice(0, 10).map((x) => ({
+      ticker: x.metrics.ticker,
+      kind: x.metrics.kind,
+      close: x.metrics.close,
+      score: x.score,
+      reasons: [
+        ...(x.metrics.drawdown52w !== null
+          ? [`${pct(x.metrics.drawdown52w)} da máxima de 52 semanas`]
+          : []),
+        ...(x.metrics.dividendYield12m !== null
+          ? [`DY 12m ${pct(x.metrics.dividendYield12m)}`]
+          : []),
+        ...(x.specificFall ? ["caiu bem mais que o BOVA11"] : []),
+        ...(x.held ? ["já na carteira"] : []),
+      ],
+    })),
+    skipped: 0,
+    excludedHeld: 0,
+  };
+}

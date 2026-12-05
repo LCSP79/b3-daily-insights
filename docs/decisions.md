@@ -77,3 +77,7 @@ Email provider: **Resend proposed, pending owner approval.** For the pilot, mail
 - **Real-value history**: the 26 totals typed in the workbook (from 08/06/2026) are imported as "manual"; from now on the daily job stores the app's computed total. A manual figure is never overwritten.
 - **Projection**: monthly compounding at the scenario's annual rate, then the month's contribution. Scenarios: Focus (median Selic per year − 0,10 p.p., last year held) and a fixed 13,65%. May's R$ 60.000 replaces that month's R$ 10.000 until the owner confirms otherwise (`OWNER_PLAN.yearly.mode`).
 - **Charts are hand-built SVG** (no chart library): small, server-rendered data, client hover layer. Palette is the dataviz reference instance, validated light and dark.
+
+## Buy-the-dip rules approved (2026-12-06)
+
+The owner approved the proposed rules (src/core/dip.ts). Price, liquidity and proventos rules apply now. The CVM health rules (profit, ROE, net debt/EBITDA, margin, P/L vs history) and FII P/VP are listed as pending and do not filter yet. The page shows every asset that passes, plus the holdings that do not, with the reasons. The email shows the 10 best. Proventos receivable count gross in the total, as XP does; checked on XP's screen on 06/12/2026 (R$ 201,84 + R$ 66,89).

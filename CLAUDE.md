@@ -10,4 +10,4 @@ Read [PLAN.md](PLAN.md) first. It is the source of truth for scope, phases and r
 - Times stored in UTC; market dates in `America/Sao_Paulo`; owner's zone `Australia/Sydney`.
 - Before committing: `npm run lint && npm run typecheck && npm run format:check && npm test && npm run build`.
 - End each phase with a plain-language note in `docs/progress.md`.
-- The "good buys" screening rules are not decided yet. Don't invent final rules; keep placeholders labelled "regras provisórias".
+- The "good buys" rules were approved by the owner on 06/12/2026 (buy the dip in healthy companies, `src/core/dip.ts`). Don't change thresholds without the owner; the CVM-based health rules are still pending.
