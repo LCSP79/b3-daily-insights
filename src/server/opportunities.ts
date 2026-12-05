@@ -1,6 +1,6 @@
 import type { Db } from "mongodb";
 import { adjustSeries, periodReturn, rangeOver } from "@/core/adjust";
-import { addDays, tradingDaysBetween } from "@/core/calendar";
+import { addDays, nextTradingDay, tradingDaysBetween } from "@/core/calendar";
 import { issuerCode, type CorporateEvent } from "@/core/corporate-events";
 import {
   evaluateDip,
@@ -19,7 +19,6 @@ import {
   COLLECTIONS,
   fetchedIssuers,
   getBars,
-  getCashYears,
   getCashHistories,
   CASH_HISTORY_VERSION,
   saveCashHistory,
@@ -111,6 +110,27 @@ export async function refreshCashHistory(
   return { total: codes.length, todo: todo.length, done, remaining: todo.length - done, errors };
 }
 
+/**
+ * Cash events of the ticker's own share class from the long B3 list. B3
+ * types rows by class (ON, PN, PNA, PNB, UNT…); a company with one class
+ * pays the same on every ticker. Null when it cannot be matched.
+ */
+export function ownClassCash(
+  h: { cashEvents?: { d: string; t: string; v: number }[] } | undefined,
+  spec: string | undefined,
+) {
+  if (!h?.cashEvents) return null;
+  const norm = (x: string) => x.replace(/\s+/g, "").toUpperCase();
+  const cls = shareClassOf(spec);
+  const types = [...new Set(h.cashEvents.map((e) => norm(e.t)))];
+  let own: string | null = null;
+  if (cls && types.includes(norm(cls))) own = norm(cls);
+  else if (types.length === 1) own = types[0]!;
+  else if (cls?.startsWith("PN") && types.filter((x) => x.startsWith("PN")).length === 1)
+    own = types.find((x) => x.startsWith("PN"))!;
+  return own ? h.cashEvents.filter((e) => norm(e.t) === own) : null;
+}
+
 export interface DipRow extends DipResult {
   name: string;
   held: boolean;
@@ -168,8 +188,9 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   const bars = await getBars(db, addDays(sessionDate, -380), sessionDate, [...tickers, BENCHMARK]);
   const events = await eventsForTickers(db, tickers);
   const fetched = await fetchedIssuers(db);
-  // Long history (years with proventos); the B3 supplement keeps only ~12 months.
-  const cashYears = await getCashYears(db, [...new Set(tickers.map(issuerCode))]);
+  // Long history (B3 cash-dividend list); the supplement keeps only ~12 months.
+  const allHistories = await getCashHistories(db, [...new Set(tickers.map(issuerCode))]);
+  const cashYears = new Map([...allHistories].map(([k, d]) => [k, d.cashYears ?? []]));
   const thisYear = Number(sessionDate.slice(0, 4));
   const series = new Map<string, { date: string; close: number }[]>();
   for (const b of bars) {
@@ -190,7 +211,28 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
     }
     // Without event data a split looks like a crash: leave those metrics unknown.
     const known = fetched.has(issuerCode(t));
-    const ev = (events.get(t) ?? []) as CorporateEvent[];
+    const supplement = (events.get(t) ?? []) as CorporateEvent[];
+    // Stocks: cash events from the long B3 list when loaded, so windows that
+    // start more than ~12 months back (12-month return, DY 12m) are complete.
+    const longCash =
+      a.kind === "fii" ? null : ownClassCash(allHistories.get(issuerCode(t)), a.spec);
+    const ev: CorporateEvent[] = longCash
+      ? [
+          ...supplement.filter((e) => e.kind !== "cash"),
+          ...longCash.map(
+            (e) =>
+              ({
+                kind: "cash",
+                isin: a.isin,
+                cashKind: "dividendo",
+                label: "",
+                amount: e.v,
+                dataCom: e.d,
+                exDate: nextTradingDay(e.d),
+              }) as CorporateEvent,
+          ),
+        ]
+      : supplement;
     const cash = ev.filter(
       (e): e is Extract<CorporateEvent, { kind: "cash" }> => e.kind === "cash",
     );
@@ -316,12 +358,7 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       );
       continue;
     }
-    const h = histories.get(issuerCode(t));
-    const cls = shareClassOf(asset.spec);
-    const types = [...new Set((h?.cashEvents ?? []).map((e) => e.t))];
-    // The asset's own class; a company with a single class pays the same on every ticker.
-    const own = cls && types.includes(cls) ? cls : types.length === 1 ? types[0] : null;
-    const cashEvents = own && h?.cashEvents ? h.cashEvents.filter((e) => e.t === own) : null;
+    const cashEvents = ownClassCash(histories.get(issuerCode(t)), asset.spec);
     if (cashEvents) {
       const r = historyYields({
         cash: cashEvents,

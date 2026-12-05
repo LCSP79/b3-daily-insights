@@ -68,3 +68,19 @@ describe("cash history by share class", () => {
     expect(shareClassOf("UNT N2")).toBe("UNT");
   });
 });
+
+describe("own share class in the long cash list", () => {
+  it("matches the class, a lone class, or the only PN-type class", async () => {
+    const { ownClassCash } = await import("@/server/opportunities");
+    const h = (types: string[]) => ({
+      cashEvents: types.map((t, i) => ({ d: `2026-0${i + 1}-01`, t, v: 1 })),
+    });
+    expect(ownClassCash(h(["ON", "PN"]), "PN  N2")?.map((e) => e.t)).toEqual(["PN"]);
+    expect(ownClassCash(h(["ON"]), "UNT N2")?.length).toBe(1); // single class
+    expect(ownClassCash(h(["ON", "PNB"]), "PNB N1")?.map((e) => e.t)).toEqual(["PNB"]);
+    expect(ownClassCash(h(["ON", "PN B"]), "PNB N1")?.map((e) => e.t)).toEqual(["PN B"]);
+    expect(ownClassCash(h(["ON", "PNA"]), "PNB N1")?.map((e) => e.t)).toEqual(["PNA"]); // only PN-type
+    expect(ownClassCash(h(["ON", "PNA", "PNB"]), "UNT N2")).toBeNull();
+    expect(ownClassCash(undefined, "ON")).toBeNull();
+  });
+});
