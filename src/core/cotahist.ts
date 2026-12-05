@@ -265,14 +265,17 @@ export function parseCotahist(text: string, options: ParseOptions = {}): ParseRe
 }
 
 /**
- * True when the trailer count matches the quote records seen. Real B3 files
- * (checked 04/12/2026) count only quote records, so the expected count is
- * records seen minus header and trailer.
+ * True when the trailer count matches the records seen. B3 is not
+ * consistent: the 2025 and 2026 files count only quote records (seen − 2),
+ * while the 2023 yearly file counts header and trailer too (seen), as the
+ * layout PDF says. Accept either. The small cost: a file missing exactly two
+ * lines in the second style would pass, which the per-day row counts in the
+ * admin page would still show.
  */
 export function isComplete(result: ParseResult): boolean {
   const d = result.declaredRecords;
   if (d === undefined || result.header === undefined) return false;
-  return d === result.seenRecords - 2;
+  return d === result.seenRecords - 2 || d === result.seenRecords;
 }
 
 /** B3 daily file name for a trading date, e.g. COTAHIST_D05122026.ZIP. */

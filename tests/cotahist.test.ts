@@ -139,11 +139,11 @@ describe("parseCotahist", () => {
   });
 });
 
-it("rejects a trailer that counts header and trailer (would hide two missing lines)", () => {
+it("accepts a trailer that counts header and trailer too (2023 yearly file)", () => {
   const lines = sampleDailyFile().replace(/\r\n$/, "").split("\r\n");
   const trailer = lines.at(-1)!;
   lines[lines.length - 1] = trailer.slice(0, 31) + String(11).padStart(11, "0") + trailer.slice(42);
-  expect(isComplete(parseCotahist(lines.join("\n")))).toBe(false);
+  expect(isComplete(parseCotahist(lines.join("\n")))).toBe(true);
 });
 
 describe("classify", () => {
