@@ -122,3 +122,40 @@ describe("metric helpers", () => {
     expect(lastVsAverage(ev, today)).toBeCloseTo(0.7 / 0.9, 9);
   });
 });
+
+describe("dividend history in today's share basis", () => {
+  it("halves amounts and prices from before a 2:1 split", async () => {
+    const { historyYields } = await import("@/core/dip");
+    const r = historyYields({
+      cash: [
+        { d: "2023-06-01", v: 2.0 }, // R$ 2 per old share = R$ 1 per current share
+        { d: "2025-06-01", v: 1.0 },
+      ],
+      shareEvents: [{ exDate: "2024-04-16", ratio: 2 }],
+      years: [2023, 2024, 2025, 2026],
+      yearEnds: [
+        { date: "2023-12-28", close: 40 }, // = R$ 20 in today's shares
+        { date: "2024-12-30", close: 25 },
+        { date: "2025-12-30", close: 20 },
+        { date: "2026-12-04", close: 15 },
+      ],
+      close: 15,
+      thisYear: 2026,
+    });
+    expect(r.dyByYear).toEqual([0.05, 0, 0.05, 0]);
+    expect(r.avgCash5).toBeCloseTo((1 + 1) / 5, 9);
+  });
+
+  it("returns null for a year without a closing price", async () => {
+    const { historyYields } = await import("@/core/dip");
+    const r = historyYields({
+      cash: [{ d: "2025-06-01", v: 1 }],
+      shareEvents: [],
+      years: [2025],
+      yearEnds: [null],
+      close: 10,
+      thisYear: 2026,
+    });
+    expect(r.dyByYear).toEqual([null]);
+  });
+});

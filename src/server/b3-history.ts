@@ -59,6 +59,11 @@ export interface CashHistory {
   years: number[];
   /** Sum of cash per share, by share class (ON, PN, PNA, UNT…) and year. */
   byType: Record<string, Record<string, number>>;
+  /**
+   * Each cash event: data-com (YYYY-MM-DD), share class and value per share
+   * as declared (not adjusted for later splits).
+   */
+  events: { d: string; t: string; v: number }[];
 }
 
 /**
@@ -72,6 +77,7 @@ export async function fetchCashHistory(
 ): Promise<CashHistory> {
   const years = new Set<number>();
   const byType: Record<string, Record<string, number>> = {};
+  const events: CashHistory["events"] = [];
   for (let page = 1; page <= 10; page++) {
     const body = (await getJson(cashDividendsUrl(tradingName, page), opts)) as {
       page?: { totalPages?: number };
@@ -89,10 +95,12 @@ export async function fetchCashHistory(
       const type = (r.typeStock ?? "").trim().toUpperCase() || "?";
       const t = (byType[type] ??= {});
       t[y] = (t[y] ?? 0) + value;
+      const d = r.lastDatePriorEx!.trim();
+      events.push({ d: `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}`, t: type, v: value });
     }
     if (rows.length === 0 || oldest < sinceYear || page >= (body.page?.totalPages ?? 1)) break;
   }
-  return { years: [...years].sort((a, b) => a - b), byType };
+  return { years: [...years].sort((a, b) => a - b), byType, events };
 }
 
 /** Years with at least one cash distribution, back to `sinceYear`. */

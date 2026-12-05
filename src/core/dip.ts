@@ -238,3 +238,44 @@ export function lastVsAverage(
   const avg = inYear.reduce((s, e) => s + e.amount, 0) / inYear.length;
   return avg > 0 ? inYear.at(-1)!.amount / avg : null;
 }
+
+/* ------------------------------------------------------------------ */
+/* Dividend history in today's share basis (pure)                      */
+/* ------------------------------------------------------------------ */
+
+export interface HistoryYieldsInput {
+  /** Cash events of the ticker's share class: data-com and value as declared. */
+  cash: readonly { d: string; v: number }[];
+  /** Splits/reverse splits/bonuses: ex-date and share ratio (2 = each share became 2). */
+  shareEvents: readonly { exDate: string; ratio: number }[];
+  /** Years to report (oldest first; the last one is the current year). */
+  years: readonly number[];
+  /** Raw close at the end of each reported year (for the current year: today). */
+  yearEnds: readonly ({ date: string; close: number } | null)[];
+  /** Today's close and this year (for the 5 closed years average). */
+  close: number;
+  thisYear: number;
+}
+
+/**
+ * Per-year dividend yield and the 5-year average cash per share, with old
+ * per-share amounts and prices brought to today's share basis, so a split
+ * (BBAS3 2:1 in 2024) does not double the older years.
+ */
+export function historyYields(input: HistoryYieldsInput) {
+  const factorAfter = (date: string) =>
+    input.shareEvents.filter((e) => e.exDate > date).reduce((f, e) => f * e.ratio, 1);
+  const perYear = new Map<number, number>();
+  for (const e of input.cash) {
+    const y = Number(e.d.slice(0, 4));
+    perYear.set(y, (perYear.get(y) ?? 0) + e.v / factorAfter(e.d));
+  }
+  const closed = [1, 2, 3, 4, 5].map((k) => perYear.get(input.thisYear - k) ?? 0);
+  const avgCash5 = closed.reduce((a, b) => a + b, 0) / closed.length;
+  const dyByYear = input.years.map((y, i) => {
+    const end = input.yearEnds[i];
+    if (!end || end.close <= 0) return null;
+    return (perYear.get(y) ?? 0) / (end.close / factorAfter(end.date));
+  });
+  return { avgCash5, dyByYear };
+}

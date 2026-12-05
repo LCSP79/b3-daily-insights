@@ -85,3 +85,10 @@ The owner approved the proposed rules (src/core/dip.ts). Price, liquidity and pr
 ## Long proventos history for "paid in 4 of the last 5 years" (2026-12-06)
 
 B3's company "supplement" keeps only about 12 months of cash distributions (probed: PETR, BBAS, ITSA, TAEE, CMIG, VALE, BBSE, CSMG), so every stock failed the 4-of-5-years rule while FIIs (12-month rule) passed. B3's cash-dividend list (`GetListedCashDividends`, keyed by trading name, found via `GetInitialCompanies`) goes back to 2004–2007. The app stores, per issuer, the years with a cash event (refreshed every 30 days) for liquid stocks and holdings. Until an issuer is loaded, the rule shows "sem dados" instead of failing.
+
+## Dividend figures checked against B3 and other sites (2026-12-06)
+
+- DY 12 months follows the common definition (Status Invest, Investidor10, Mais Retorno): proventos (dividends, JCP, rendimentos, extraordinary included) with ex-date in the last 12 months ÷ today's price.
+- Old per-share amounts and prices are brought to today's share basis using the ticker's own splits, reverse splits and bonuses (the B3 supplement keeps those for decades). Without this, BBAS3's 2:1 split in 2024 doubled the 5-year average and the Bazin price.
+- Year-end prices are the last session found in December (B3 skips the last business day of the year, so a fixed date missed 2022 and 2023).
+- B3's long list sometimes shows two identical rows for one date (CEMIG, Grendene). They are kept, as B3 publishes them.

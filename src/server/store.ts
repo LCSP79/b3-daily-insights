@@ -93,7 +93,9 @@ export interface IssuerDoc {
   cashYears?: number[];
   /** Cash per share by share class and year (B3 cash-dividend list). */
   cashByType?: Record<string, Record<string, number>>;
-  /** 2 = carries cashByType. */
+  /** Each cash event (data-com, share class, value as declared). */
+  cashEvents?: { d: string; t: string; v: number }[];
+  /** 3 = carries cashEvents. */
   cashHistoryVersion?: number;
   cashHistoryFetched?: Date;
   cashHistoryStatus?: "ok" | "not_found" | "error";
@@ -718,7 +720,7 @@ export async function loadManualReceivables(db: Db) {
   return db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables).find().toArray();
 }
 
-export const CASH_HISTORY_VERSION = 2;
+export const CASH_HISTORY_VERSION = 3;
 
 /** Years with cash proventos per issuer code, where the long history is loaded. */
 export async function getCashYears(db: Db, codes: readonly string[]) {
@@ -731,7 +733,7 @@ export async function getCashHistories(db: Db, codes: readonly string[]) {
     .collection<IssuerDoc>(COLLECTIONS.issuers)
     .find(
       { _id: { $in: [...codes] }, cashHistoryStatus: "ok" },
-      { projection: { cashYears: 1, cashByType: 1 } },
+      { projection: { cashYears: 1, cashByType: 1, cashEvents: 1 } },
     )
     .toArray();
   return new Map(docs.map((d) => [d._id, d]));
@@ -742,7 +744,12 @@ export async function saveCashHistory(
   code: string,
   update: Pick<
     IssuerDoc,
-    "tradingName" | "cashYears" | "cashByType" | "cashHistoryStatus" | "cashHistoryVersion"
+    | "tradingName"
+    | "cashYears"
+    | "cashByType"
+    | "cashEvents"
+    | "cashHistoryStatus"
+    | "cashHistoryVersion"
   >,
 ) {
   await db

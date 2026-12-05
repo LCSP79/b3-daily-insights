@@ -1,9 +1,10 @@
 import type { Db } from "mongodb";
 import { adjustSeries, periodReturn, rangeOver } from "@/core/adjust";
-import { addDays, lastTradingDayOfMonth, tradingDaysBetween } from "@/core/calendar";
-import { cashBetween, issuerCode, type CorporateEvent } from "@/core/corporate-events";
+import { addDays, tradingDaysBetween } from "@/core/calendar";
+import { issuerCode, type CorporateEvent } from "@/core/corporate-events";
 import {
   evaluateDip,
+  historyYields,
   lastVsAverage,
   monthsWithCash,
   type DipKind,
@@ -20,7 +21,6 @@ import {
   getBars,
   getCashYears,
   getCashHistories,
-  getCloses,
   CASH_HISTORY_VERSION,
   saveCashHistory,
   cashHistoryToRefresh,
@@ -97,6 +97,7 @@ export async function refreshCashHistory(
           tradingName: name,
           cashYears: h.years,
           cashByType: h.byType,
+          cashEvents: h.events,
           cashHistoryStatus: "ok",
           cashHistoryVersion: CASH_HISTORY_VERSION,
         });
@@ -226,7 +227,22 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
             )
           : null,
       lastVsAverage: known && a.kind === "fii" ? lastVsAverage(cash, sessionDate) : null,
-      dividendYield12m: known && close > 0 ? cashBetween(ev, yearAgo, sessionDate) / close : null,
+      // Proventos with ex-date in the last 12 months ÷ today's price, each
+      // amount brought to today's share basis (a bonus or split in between).
+      dividendYield12m:
+        known && close > 0
+          ? cash
+              .filter((e) => e.exDate > yearAgo && e.exDate <= sessionDate)
+              .reduce(
+                (sum, e) =>
+                  sum +
+                  e.amount /
+                    ev
+                      .filter((s) => s.kind !== "cash" && s.exDate > e.exDate)
+                      .reduce((f, s) => f * ("ratio" in s ? s.ratio : 1), 1),
+                0,
+              ) / close
+          : null,
       return3m: r(addDays(sessionDate, -91)),
       return6m: r(addDays(sessionDate, -182)),
       returnYtd: r(yearEnd),
@@ -249,20 +265,42 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   // Yearly DY for the rows shown (passing assets and holdings).
   const dyYears = [4, 3, 2, 1, 0].map((k) => thisYear - k);
   const shown = [...hits, ...heldOthers];
-  const yearEnds = dyYears.slice(0, -1).map((y) => lastTradingDayOfMonth(y, 12));
-  const closes = await getCloses(
-    db,
-    shown.map((x) => x.metrics.ticker),
-    yearEnds,
-  );
+  // Last close of each closed year: the last bar in the final weeks of December
+  // (B3 skips the last business day of the year, which varies).
+  const decBars = (
+    await Promise.all(
+      dyYears.slice(0, -1).map((y) =>
+        getBars(
+          db,
+          `${y}-12-10`,
+          `${y}-12-31`,
+          shown.map((x) => x.metrics.ticker),
+        ),
+      ),
+    )
+  ).flat();
+  const yearEndClose = new Map<string, { date: string; close: number }>();
+  for (const b of decBars) {
+    const k = `${b.ticker}|${b.date.slice(0, 4)}`;
+    const cur = yearEndClose.get(k);
+    if (!cur || b.date > cur.date) yearEndClose.set(k, { date: b.date, close: b.close });
+  }
   const histories = await getCashHistories(db, [
     ...new Set(shown.map((x) => issuerCode(x.metrics.ticker))),
   ]);
   for (const x of shown) {
     const t = x.metrics.ticker;
     const asset = byTicker.get(t)!;
-    const price = (i: number) =>
-      i === dyYears.length - 1 ? x.metrics.close : (closes.get(yearEnds[i]!)?.get(t) ?? null);
+    // Splits, reverse splits and bonuses of this ticker, to bring old per-share
+    // amounts and prices to today's share basis.
+    const shareEvents = ((events.get(t) ?? []) as CorporateEvent[]).filter(
+      (e): e is Extract<CorporateEvent, { kind: "split" | "reverse_split" | "bonus" }> =>
+        e.kind !== "cash",
+    );
+    const yearEnd = (i: number) =>
+      i === dyYears.length - 1
+        ? { date: sessionDate, close: x.metrics.close }
+        : (yearEndClose.get(`${t}|${dyYears[i]}`) ?? null);
     if (asset.kind === "fii") {
       // FIIs: only the ~12 months the B3 supplement keeps; this year only.
       const ev = ((events.get(t) ?? []) as CorporateEvent[]).filter(
@@ -278,23 +316,27 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       );
       continue;
     }
-    const byType = histories.get(issuerCode(t))?.cashByType;
+    const h = histories.get(issuerCode(t));
     const cls = shareClassOf(asset.spec);
-    const types = byType ? Object.keys(byType) : [];
+    const types = [...new Set((h?.cashEvents ?? []).map((e) => e.t))];
     // The asset's own class; a company with a single class pays the same on every ticker.
-    const perYear = byType
-      ? (cls && byType[cls]) || (types.length === 1 ? byType[types[0]!] : undefined)
-      : undefined;
-    if (perYear) {
-      const closed = [1, 2, 3, 4, 5].map((k) => perYear[String(thisYear - k)] ?? 0);
-      x.avgCash5 = closed.reduce((a, b) => a + b, 0) / closed.length;
-      x.bazinCeiling = x.avgCash5 / BAZIN_YIELD;
+    const own = cls && types.includes(cls) ? cls : types.length === 1 ? types[0] : null;
+    const cashEvents = own && h?.cashEvents ? h.cashEvents.filter((e) => e.t === own) : null;
+    if (cashEvents) {
+      const r = historyYields({
+        cash: cashEvents,
+        shareEvents,
+        years: dyYears,
+        yearEnds: dyYears.map((_, i) => yearEnd(i)),
+        close: x.metrics.close,
+        thisYear,
+      });
+      x.avgCash5 = r.avgCash5;
+      x.bazinCeiling = r.avgCash5 / BAZIN_YIELD;
+      x.dyByYear = r.dyByYear;
+    } else {
+      x.dyByYear = dyYears.map(() => null);
     }
-    x.dyByYear = dyYears.map((y, i) => {
-      const p = price(i);
-      if (!perYear || !p) return null;
-      return (perYear[String(y)] ?? 0) / p;
-    });
   }
 
   const funnel = (["stock", "fii"] as const).map((group) => {
