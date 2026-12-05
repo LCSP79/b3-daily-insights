@@ -234,13 +234,16 @@ describe("XP seed reconciliation", () => {
     ["GARE11", 130, 8.05],
     ["PVBI11", 15, 62.21],
     ["GGRC11", 110, 8.2],
+    // Binance, from the app on 06/12/2026 (value + unrealized loss).
+    ["BTC", 0.04206429, 554826.91],
+    ["ETH", 0.28958468, 14938.74],
   ])("%s: %i units at R$ %f", (ticker, qty, avg) => {
     expect(open[ticker]!.quantity).toBe(qty);
     expect(Math.abs(open[ticker]!.avgCost - avg)).toBeLessThanOrEqual(0.005);
   });
 
-  it("holds exactly 23 open positions, as XP shows", () => {
-    expect(Object.keys(open)).toHaveLength(23);
+  it("holds 23 XP positions plus BTC and ETH at Binance", () => {
+    expect(Object.keys(open)).toHaveLength(25);
   });
 
   it("records the closed BBAS3 trade of Aug/Sep 2026 (gross, before fees)", () => {

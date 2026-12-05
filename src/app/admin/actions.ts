@@ -18,6 +18,7 @@ import {
 } from "@/server/jobs";
 import { loadTransactions } from "@/server/store";
 import { ownerEmail } from "@/server/email";
+import { ingestCrypto } from "@/server/crypto";
 
 export interface ActionState {
   ok: boolean;
@@ -80,14 +81,26 @@ export async function ingestDayAction(
         message: `${formatDate(date)} não teve pregão. Último pregão antes: ${formatDate(previousTradingDay(date))}.`,
       };
     }
-    const r = await ingestDay(await getDb(), date, { force: formData.get("force") === "on" });
+    const db = await getDb();
+    const r = await ingestDay(db, date, { force: formData.get("force") === "on" });
+    // Crypto holdings are priced at the same B3 close.
+    const cryptoTickers = [
+      ...new Set(
+        (await loadTransactions(db)).filter((t) => t.assetClass === "crypto").map((t) => t.ticker),
+      ),
+    ];
+    const crypto = await ingestCrypto(db, cryptoTickers, date);
+    const cryptoNote = crypto.saved.length ? ` Cripto: ${crypto.saved.join(", ")}.` : "";
     switch (r.status) {
       case "ok":
-        return { ok: true, message: `Pregão de ${formatDate(date)} carregado: ${r.rows} ativos.` };
+        return {
+          ok: true,
+          message: `Pregão de ${formatDate(date)} carregado: ${r.rows} ativos.${cryptoNote}`,
+        };
       case "already":
         return {
           ok: true,
-          message: `Pregão de ${formatDate(date)} já estava carregado (${r.rows ?? "?"} ativos). Marque "recarregar" para baixar de novo.`,
+          message: `Pregão de ${formatDate(date)} já estava carregado (${r.rows ?? "?"} ativos). Marque "recarregar" para baixar de novo.${cryptoNote}`,
         };
       case "not_published":
         return { ok: false, message: `A B3 ainda não publicou o arquivo de ${formatDate(date)}.` };

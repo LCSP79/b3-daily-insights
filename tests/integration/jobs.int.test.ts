@@ -15,6 +15,7 @@ import {
 } from "@/server/jobs";
 import { displayStatus, issuerCoverage, recentRuns, storageStats } from "@/server/store";
 import type { SendEmail } from "@/server/email";
+import { closeCandleStart, ingestCrypto } from "@/server/crypto";
 import { renderDigestText } from "@/core/digest";
 import { cotahistFile, SEED_PRICES_D1, SEED_PRICES_D2 } from "../fixtures/cotahist";
 
@@ -84,6 +85,19 @@ const fakeEvents: typeof fetch = async (input) => {
   return new Response('""', { status: 200 });
 };
 
+/** Fake Binance: a close candle for any symbol/date asked. */
+const fakeBinance: typeof fetch = async (input) => {
+  const url = new URL(String(input));
+  const start = Number(url.searchParams.get("startTime"));
+  const price = url.searchParams.get("symbol") === "BTCBRL" ? "276679.00" : "8653.94";
+  return new Response(
+    JSON.stringify([[start, price, price, price, price, "1", start + 3599999, "1000", 10]]),
+    {
+      status: 200,
+    },
+  );
+};
+
 const sent: { to: string; subject: string; text: string }[] = [];
 const fakeSend: SendEmail = async (msg) => {
   sent.push(msg);
@@ -135,10 +149,10 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     const csv = readFileSync(join(process.cwd(), "data/seed/transactions_seed.csv"), "utf8");
     const first = await importTransactionsCsv(db, csv, "seed");
     expect(first.status).toBe("ok");
-    expect(first.inserted).toBe(52);
+    expect(first.inserted).toBe(54);
     expect(first.pending).toHaveLength(0);
     const again = await importTransactionsCsv(db, csv, "seed");
-    expect(again).toMatchObject({ inserted: 0, existing: 52 });
+    expect(again).toMatchObject({ inserted: 0, existing: 54 });
   });
 
   it("fetches proventos for holdings and in rotating batches", async () => {
@@ -157,10 +171,18 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     expect(cov.fetched).toBeGreaterThanOrEqual(7);
   });
 
+  it("prices crypto at the B3 close and survives a B3 re-ingest", async () => {
+    const r = await ingestCrypto(db, ["BTC", "ETH"], "2026-12-04", { fetchImpl: fakeBinance });
+    expect(r).toEqual({ date: "2026-12-04", saved: ["BTC", "ETH"], missing: [] });
+    expect(closeCandleStart("2026-12-04")).toBe(Date.UTC(2026, 11, 4, 20));
+    await ingestDay(db, "2026-12-04", { force: true, download: { fetchImpl: b3 } });
+    expect(await db.collection("quotes").countDocuments({ ticker: "BTC" })).toBe(2); // 03/12 and 04/12
+  });
+
   it("builds the digest from the database", async () => {
     await ingestDay(db, "2026-12-04", { download: { fetchImpl: b3 } });
     const digest = await buildDigest(db, "2026-12-04");
-    expect(digest.position.rows).toHaveLength(23);
+    expect(digest.position.rows).toHaveLength(25);
     expect(digest.position.missingPrices).toEqual([]);
     const bbas3 = digest.position.rows.find((r) => r.ticker === "BBAS3")!;
     expect(bbas3.close).toBe(16.35);
@@ -196,6 +218,8 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       await runDaily(db, mondayEvening, "owner@example.com", {
         download: { fetchImpl: b3 },
         send: fakeSend,
+        eventsFetch: fakeEvents,
+        cryptoFetch: fakeBinance,
       }),
     ).toEqual({
       status: "waiting_for_b3",
@@ -207,6 +231,8 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       await runDaily(db, saturdayMorningSydney, "owner@example.com", {
         download: { fetchImpl: b3 },
         send: fakeSend,
+        eventsFetch: fakeEvents,
+        cryptoFetch: fakeBinance,
       }),
     ).toEqual({
       status: "already_sent",
@@ -229,7 +255,7 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
 
   it("reports storage use", async () => {
     const s = await storageStats(db);
-    expect(s.transactions).toBe(52);
+    expect(s.transactions).toBe(54);
     expect(s.firstQuoteDate).toBe("2025-01-02");
     expect(s.lastQuoteDate).toBe("2026-12-04");
     expect(s.totalMB).toBeGreaterThan(0);

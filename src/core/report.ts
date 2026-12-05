@@ -72,7 +72,16 @@ export interface DailyPositionInput {
   classOrder?: readonly string[];
 }
 
-const DEFAULT_CLASS_ORDER = ["stock", "unit", "fii", "etf", "fixed_income", "tesouro", "cash"];
+const DEFAULT_CLASS_ORDER = [
+  "stock",
+  "unit",
+  "fii",
+  "etf",
+  "crypto",
+  "fixed_income",
+  "tesouro",
+  "cash",
+];
 
 export function buildDailyPosition(input: DailyPositionInput): DailyPosition {
   const order = input.classOrder ?? DEFAULT_CLASS_ORDER;

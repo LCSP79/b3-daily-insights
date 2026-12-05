@@ -17,6 +17,7 @@ import { PROVISIONAL_RULES, runScreen, type Candidate } from "@/core/screen";
 import { digestSubject, renderDigestText, type Digest } from "@/core/digest";
 import { parseDaily, parseYear, type DownloadOptions } from "./b3";
 import { fetchSupplement, type IssuerKind } from "./b3-events";
+import { ingestCrypto } from "./crypto";
 import {
   ensureSchema,
   finishRun,
@@ -234,7 +235,7 @@ export async function refreshTickers(
   const issuers = new Map<string, IssuerKind>();
   for (const t of tickers) {
     const kind = kinds.get(t);
-    if (kind === "etf") continue; // ETFs rarely distribute; skip
+    if (kind === "etf" || kind === "crypto") continue; // no B3 distributions to fetch
     issuers.set(issuerCode(t), kind === "fii" ? "fund" : "company");
   }
   return refreshIssuers(
@@ -511,6 +512,8 @@ export async function runDaily(
     send?: SendEmail;
     /** For tests: fake B3 company/fund pages. */
     eventsFetch?: typeof fetch;
+    /** For tests: fake Binance market data. */
+    cryptoFetch?: typeof fetch;
     eventsBatch?: number;
   } = {},
 ): Promise<DailyResult> {
@@ -521,6 +524,15 @@ export async function runDaily(
   if (ingest.status === "not_published") return { status: "waiting_for_b3", session };
   if (ingest.status === "error")
     return { status: "error", session, step: "ingest", message: ingest.message };
+
+  // Crypto holdings: price at the B3 close for this session and the one before.
+  const stored = await loadTransactions(db);
+  const cryptoTickers = [
+    ...new Set(stored.filter((t) => t.assetClass === "crypto").map((t) => t.ticker)),
+  ];
+  await ingestCrypto(db, cryptoTickers, session, { fetchImpl: opts.cryptoFetch }).catch(
+    () => undefined,
+  );
 
   // Proventos: holdings every day, plus the next issuers in rotation.
   // Failures here never block the email.

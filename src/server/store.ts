@@ -132,12 +132,20 @@ export async function ensureSchema(db: Db): Promise<void> {
   await db.collection(COLLECTIONS.issuers).createIndex({ lastFetched: 1 });
 }
 
-/** Replace all quotes for the given trading dates (idempotent re-ingest). */
+/**
+ * Replace the quotes of the tickers in this file for its trading dates
+ * (idempotent re-ingest). Only those tickers are touched, so crypto prices
+ * stored for the same dates survive a B3 re-ingest.
+ */
 export async function replaceQuotes(db: Db, quotes: readonly CotahistQuote[]): Promise<number> {
   if (quotes.length === 0) return 0;
   const coll = db.collection<QuoteDoc>(COLLECTIONS.quotes);
   const dates = [...new Set(quotes.map((q) => q.date))].sort();
-  await coll.deleteMany({ date: { $gte: isoToDate(dates[0]!), $lte: isoToDate(dates.at(-1)!) } });
+  const tickers = [...new Set(quotes.map((q) => q.ticker))];
+  await coll.deleteMany({
+    date: { $gte: isoToDate(dates[0]!), $lte: isoToDate(dates.at(-1)!) },
+    ticker: { $in: tickers },
+  });
 
   const docs = quotes.map(toQuoteDoc);
   for (let i = 0; i < docs.length; i += BATCH) {

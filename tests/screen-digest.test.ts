@@ -123,6 +123,9 @@ describe("end to end: COTAHIST → positions → digest", () => {
       { date: q.date, close: q.close, prevClose: prevClose.get(q.ticker) },
     ]),
   );
+  // Crypto prices come from Binance, not from the B3 file.
+  quotes.set("BTC", { date: "2026-12-04", close: 276679, prevClose: 280000 });
+  quotes.set("ETH", { date: "2026-12-04", close: 8653.94, prevClose: 8700 });
 
   const seed = parseTransactionsCsv(
     readFileSync(join(process.cwd(), "data/seed/transactions_seed.csv"), "utf8"),
@@ -138,7 +141,7 @@ describe("end to end: COTAHIST → positions → digest", () => {
 
   it("prices every seed holding from the file", () => {
     expect(report.missingPrices).toEqual([]);
-    expect(report.rows).toHaveLength(23);
+    expect(report.rows).toHaveLength(25);
   });
 
   it("renders all three sections in Portuguese with the provisional label", () => {
@@ -154,6 +157,8 @@ describe("end to end: COTAHIST → positions → digest", () => {
     expect(text).toMatch(/^Ações — R\$ /m);
     expect(text).toMatch(/^FIIs — R\$ /m);
     expect(text).toMatch(/^ETFs — R\$ /m);
+    expect(text).toMatch(/^Cripto — R\$ /m);
+    expect(text).toMatch(/^ {2}BTC {5}0,04206429 × R\$ 276\.679,00/m);
     expect(text).toMatch(/^ {2}GOLD11 {2}1\.300 × R\$ 22,61 \(PM R\$ 22,95\)/m);
   });
 
