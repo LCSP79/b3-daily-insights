@@ -54,20 +54,28 @@ export function yearOf(brDate: string | undefined): number | null {
   return y >= 1990 && y < 9000 ? y : null;
 }
 
+export interface CashHistory {
+  /** Years with at least one cash distribution (any share class). */
+  years: number[];
+  /** Sum of cash per share, by share class (ON, PN, PNA, UNT…) and year. */
+  byType: Record<string, Record<string, number>>;
+}
+
 /**
- * Years with at least one cash distribution (by the last day "com"), back to
- * `sinceYear`. Rows come newest first, so paging stops once older rows appear.
+ * Cash distributions back to `sinceYear` (by the last day "com"). Rows come
+ * newest first, so paging stops once older rows appear.
  */
-export async function fetchCashYears(
+export async function fetchCashHistory(
   tradingName: string,
   sinceYear: number,
   opts: FetchOptions = {},
-): Promise<number[]> {
+): Promise<CashHistory> {
   const years = new Set<number>();
+  const byType: Record<string, Record<string, number>> = {};
   for (let page = 1; page <= 10; page++) {
     const body = (await getJson(cashDividendsUrl(tradingName, page), opts)) as {
       page?: { totalPages?: number };
-      results?: { lastDatePriorEx?: string; valueCash?: string }[];
+      results?: { lastDatePriorEx?: string; valueCash?: string; typeStock?: string }[];
     };
     const rows = body.results ?? [];
     let oldest = Infinity;
@@ -76,9 +84,28 @@ export async function fetchCashYears(
       if (y === null) continue;
       oldest = Math.min(oldest, y);
       const value = Number((r.valueCash ?? "0").replace(/\./g, "").replace(",", "."));
-      if (y >= sinceYear && value > 0) years.add(y);
+      if (y < sinceYear || !(value > 0)) continue;
+      years.add(y);
+      const type = (r.typeStock ?? "").trim().toUpperCase() || "?";
+      const t = (byType[type] ??= {});
+      t[y] = (t[y] ?? 0) + value;
     }
     if (rows.length === 0 || oldest < sinceYear || page >= (body.page?.totalPages ?? 1)) break;
   }
-  return [...years].sort((a, b) => a - b);
+  return { years: [...years].sort((a, b) => a - b), byType };
+}
+
+/** Years with at least one cash distribution, back to `sinceYear`. */
+export async function fetchCashYears(
+  tradingName: string,
+  sinceYear: number,
+  opts: FetchOptions = {},
+) {
+  return (await fetchCashHistory(tradingName, sinceYear, opts)).years;
+}
+
+/** Share class of a B3 specification ("PN  N1" → "PN", "UNT N2" → "UNT"). */
+export function shareClassOf(spec: string | undefined): string | null {
+  const t = (spec ?? "").trim().split(/\s+/)[0]?.toUpperCase();
+  return t ? t : null;
 }

@@ -48,3 +48,23 @@ describe("B3 long proventos history", () => {
     expect(asked).toEqual([1, 2]);
   });
 });
+
+describe("cash history by share class", () => {
+  it("sums cash per class and year", async () => {
+    const { fetchCashHistory, shareClassOf } = await import("@/server/b3-history");
+    const fake: typeof fetch = async () =>
+      Response.json({
+        page: { totalPages: 1 },
+        results: [
+          { lastDatePriorEx: "21/08/2026", valueCash: "0,50", typeStock: "PN" },
+          { lastDatePriorEx: "21/03/2026", valueCash: "0,25", typeStock: "PN" },
+          { lastDatePriorEx: "21/03/2026", valueCash: "0,20", typeStock: "ON" },
+          { lastDatePriorEx: "21/03/2025", valueCash: "1.000,00", typeStock: "ON" },
+        ],
+      });
+    const h = await fetchCashHistory("X", 2021, { fetchImpl: fake });
+    expect(h.byType).toEqual({ PN: { "2026": 0.75 }, ON: { "2026": 0.2, "2025": 1000 } });
+    expect(shareClassOf("PN  N1")).toBe("PN");
+    expect(shareClassOf("UNT N2")).toBe("UNT");
+  });
+});

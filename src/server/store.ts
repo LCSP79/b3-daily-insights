@@ -91,6 +91,10 @@ export interface IssuerDoc {
   /** Long proventos history (B3 cash-dividend list), for "paid in 4 of 5 years". */
   tradingName?: string | null;
   cashYears?: number[];
+  /** Cash per share by share class and year (B3 cash-dividend list). */
+  cashByType?: Record<string, Record<string, number>>;
+  /** 2 = carries cashByType. */
+  cashHistoryVersion?: number;
   cashHistoryFetched?: Date;
   cashHistoryStatus?: "ok" | "not_found" | "error";
 }
@@ -714,19 +718,32 @@ export async function loadManualReceivables(db: Db) {
   return db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables).find().toArray();
 }
 
+export const CASH_HISTORY_VERSION = 2;
+
 /** Years with cash proventos per issuer code, where the long history is loaded. */
 export async function getCashYears(db: Db, codes: readonly string[]) {
+  const docs = await getCashHistories(db, codes);
+  return new Map([...docs].map(([k, d]) => [k, d.cashYears ?? []]));
+}
+
+export async function getCashHistories(db: Db, codes: readonly string[]) {
   const docs = await db
     .collection<IssuerDoc>(COLLECTIONS.issuers)
-    .find({ _id: { $in: [...codes] }, cashHistoryStatus: "ok" }, { projection: { cashYears: 1 } })
+    .find(
+      { _id: { $in: [...codes] }, cashHistoryStatus: "ok" },
+      { projection: { cashYears: 1, cashByType: 1 } },
+    )
     .toArray();
-  return new Map(docs.map((d) => [d._id, d.cashYears ?? []]));
+  return new Map(docs.map((d) => [d._id, d]));
 }
 
 export async function saveCashHistory(
   db: Db,
   code: string,
-  update: Pick<IssuerDoc, "tradingName" | "cashYears" | "cashHistoryStatus">,
+  update: Pick<
+    IssuerDoc,
+    "tradingName" | "cashYears" | "cashByType" | "cashHistoryStatus" | "cashHistoryVersion"
+  >,
 ) {
   await db
     .collection<IssuerDoc>(COLLECTIONS.issuers)
@@ -744,7 +761,11 @@ export async function cashHistoryToRefresh(db: Db, codes: readonly string[], sta
       await db
         .collection<IssuerDoc>(COLLECTIONS.issuers)
         .find(
-          { _id: { $in: [...codes] }, cashHistoryFetched: { $gte: staleBefore } },
+          {
+            _id: { $in: [...codes] },
+            cashHistoryFetched: { $gte: staleBefore },
+            cashHistoryVersion: CASH_HISTORY_VERSION,
+          },
           { projection: { _id: 1 } },
         )
         .toArray()

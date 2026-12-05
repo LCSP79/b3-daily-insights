@@ -27,6 +27,8 @@ export interface OpportunityRow {
   return12m: number | null;
   /** Why it is not on the list (holdings only). */
   why: string[];
+  /** DY per year, aligned with the table's dyYears. */
+  dyByYear: (number | null)[];
 }
 
 interface Column {
@@ -49,7 +51,7 @@ const signed = (v: number | null) =>
   v === null ? "—" : <span className={sign(v)}>{formatSignedPct(v)}</span>;
 const pp = (v: number) => `${v > 0 ? "+" : ""}${mi.format(v * 100)} p.p.`;
 
-const COLUMNS: Column[] = [
+const BASE_COLUMNS: Column[] = [
   {
     key: "rank",
     label: "#",
@@ -203,6 +205,28 @@ const COLUMNS: Column[] = [
   },
 ];
 
+/** Base columns plus one DY column per year, right after "DY 12m". */
+function buildColumns(dyYears: number[]): Column[] {
+  const thisYear = dyYears.at(-1);
+  const years: Column[] = dyYears.map((y, i) => ({
+    key: `dy-${y}`,
+    label: y === thisYear ? `DY ${y} (até hoje)` : `DY ${y}`,
+    title:
+      y === thisYear
+        ? "Proventos com data-com neste ano ÷ preço de hoje"
+        : `Proventos com data-com em ${y} ÷ fechamento do último pregão de ${y}`,
+    numeric: true,
+    desc: true,
+    value: (r) => r.dyByYear[i] ?? null,
+    render: (r) => {
+      const v = r.dyByYear[i];
+      return v === null || v === undefined ? "—" : formatPct(v);
+    },
+  }));
+  const at = BASE_COLUMNS.findIndex((c) => c.key === "dividendYield12m") + 1;
+  return [...BASE_COLUMNS.slice(0, at), ...years, ...BASE_COLUMNS.slice(at)];
+}
+
 function sortRows(rows: OpportunityRow[], col: Column | null, dir: 1 | -1) {
   if (!col) return rows;
   return [...rows].sort((a, b) => {
@@ -216,17 +240,16 @@ function sortRows(rows: OpportunityRow[], col: Column | null, dir: 1 | -1) {
   });
 }
 
-const HIDDEN_KEY = "oportunidades:colunas-ocultas";
 const KIND_ORDER = ["stock", "unit", "fii"];
 const HIDDEN_EVENT = "oportunidades:colunas";
-let memoryHidden = "[]";
+const memoryHidden = new Map<string, string>();
 
-/** Hidden columns live in this browser's storage, read without a render-time effect. */
-function readHidden(): string {
+/** Hidden columns live in this browser's storage (one list per table). */
+function readHidden(key: string): string {
   try {
-    return localStorage.getItem(HIDDEN_KEY) ?? memoryHidden;
+    return localStorage.getItem(key) ?? memoryHidden.get(key) ?? "[]";
   } catch {
-    return memoryHidden;
+    return memoryHidden.get(key) ?? "[]";
   }
 }
 
@@ -239,14 +262,22 @@ function subscribeHidden(onChange: () => void) {
   };
 }
 
-function writeHidden(next: string[]) {
+function writeHidden(key: string, next: string[]) {
   try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+    localStorage.setItem(key, JSON.stringify(next));
   } catch {
     // Storage unavailable: the choice lasts until the page reloads.
-    memoryHidden = JSON.stringify(next);
+    memoryHidden.set(key, JSON.stringify(next));
   }
   window.dispatchEvent(new Event(HIDDEN_EVENT));
+}
+
+function hasSaved(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== null || memoryHidden.has(key);
+  } catch {
+    return memoryHidden.has(key);
+  }
 }
 
 function parseHidden(raw: string): string[] {
@@ -265,14 +296,32 @@ function parseHidden(raw: string): string[] {
 export function OpportunitiesTable({
   hits: allHits,
   held: allHeld,
+  dyYears,
+  storageKey,
+  defaultHidden = [],
 }: {
   hits: OpportunityRow[];
   held: OpportunityRow[];
+  dyYears: number[];
+  /** Where this table's column choice is remembered. */
+  storageKey: string;
+  /** Columns hidden until the owner chooses otherwise. */
+  defaultHidden?: string[];
 }) {
+  const COLUMNS = useMemo(() => buildColumns(dyYears), [dyYears]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "rank", dir: 1 });
   const [kinds, setKinds] = useState<string[]>([]);
-  const hidden = parseHidden(useSyncExternalStore(subscribeHidden, readHidden, () => "[]"));
-  const saveHidden = writeHidden;
+  const fallback = JSON.stringify(defaultHidden);
+  const raw = useSyncExternalStore(
+    subscribeHidden,
+    () => {
+      const v = readHidden(storageKey);
+      return v === "[]" && !hasSaved(storageKey) ? fallback : v;
+    },
+    () => fallback,
+  );
+  const hidden = parseHidden(raw);
+  const saveHidden = (next: string[]) => writeHidden(storageKey, next);
 
   const columns = COLUMNS.filter((c) => !hidden.includes(c.key));
   const available = [...new Set([...allHits, ...allHeld].map((r) => r.kind))].sort(
@@ -304,23 +353,25 @@ export function OpportunitiesTable({
   return (
     <>
       <div className="filters">
-        <div className="toggle" role="group" aria-label="Tipo de ativo">
-          <button type="button" aria-pressed={kinds.length === 0} onClick={() => setKinds([])}>
-            Todos
-          </button>
-          {available.map((k) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={kinds.includes(k)}
-              onClick={() =>
-                setKinds((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
-              }
-            >
-              {classLabel(k)}
+        {available.length > 1 ? (
+          <div className="toggle" role="group" aria-label="Tipo de ativo">
+            <button type="button" aria-pressed={kinds.length === 0} onClick={() => setKinds([])}>
+              Todos
             </button>
-          ))}
-        </div>
+            {available.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={kinds.includes(k)}
+                onClick={() =>
+                  setKinds((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
+                }
+              >
+                {classLabel(k)}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <details className="col-chooser">
           <summary>Colunas{hidden.length ? ` (${hidden.length} ocultas)` : ""}</summary>
           <div className="col-chooser-panel">

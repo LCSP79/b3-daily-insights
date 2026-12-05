@@ -1,6 +1,6 @@
 import type { Db } from "mongodb";
 import { adjustSeries, periodReturn, rangeOver } from "@/core/adjust";
-import { addDays, tradingDaysBetween } from "@/core/calendar";
+import { addDays, lastTradingDayOfMonth, tradingDaysBetween } from "@/core/calendar";
 import { cashBetween, issuerCode, type CorporateEvent } from "@/core/corporate-events";
 import {
   evaluateDip,
@@ -13,12 +13,15 @@ import {
 import { computePositions, openPositions } from "@/core/positions";
 import type { ScreenResult } from "@/core/screen";
 import { eventsForTickers, toActions } from "./jobs";
-import { fetchCashYears, fetchTradingName } from "./b3-history";
+import { fetchCashHistory, fetchTradingName, shareClassOf } from "./b3-history";
 import {
   COLLECTIONS,
   fetchedIssuers,
   getBars,
   getCashYears,
+  getCashHistories,
+  getCloses,
+  CASH_HISTORY_VERSION,
   saveCashHistory,
   cashHistoryToRefresh,
   loadTransactions,
@@ -87,11 +90,13 @@ export async function refreshCashHistory(
       if (!name) {
         await saveCashHistory(db, code, { tradingName: null, cashHistoryStatus: "not_found" });
       } else {
-        const years = await fetchCashYears(name, sinceYear, { fetchImpl: opts.fetchImpl });
+        const h = await fetchCashHistory(name, sinceYear, { fetchImpl: opts.fetchImpl });
         await saveCashHistory(db, code, {
           tradingName: name,
-          cashYears: years,
+          cashYears: h.years,
+          cashByType: h.byType,
           cashHistoryStatus: "ok",
+          cashHistoryVersion: CASH_HISTORY_VERSION,
         });
       }
       done++;
@@ -106,6 +111,12 @@ export async function refreshCashHistory(
 export interface DipRow extends DipResult {
   name: string;
   held: boolean;
+  /**
+   * Dividend yield per calendar year, aligned with DipScreen.dyYears: cash
+   * per share with data-com in the year ÷ the year's last close (this year:
+   * so far ÷ today's close). Null when the history is not loaded.
+   */
+  dyByYear: (number | null)[];
 }
 
 export interface DipScreen {
@@ -116,6 +127,8 @@ export interface DipScreen {
   heldOthers: DipRow[];
   /** Assets examined after the liquidity pre-filter. */
   examined: number;
+  /** The five years of DipRow.dyByYear, oldest first, ending with this year. */
+  dyYears: number[];
   /** Per asset type: how many examined, and how many failed (or lacked data for) each rule. */
   funnel: {
     kind: "stock" | "fii";
@@ -211,13 +224,64 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       returnYtd: r(yearEnd),
       return12m: r(yearAgo),
     };
-    results.push({ ...evaluateDip(m, sessionDate), name: a.name?.trim() ?? "", held: held.has(t) });
+    results.push({
+      ...evaluateDip(m, sessionDate),
+      name: a.name?.trim() ?? "",
+      held: held.has(t),
+      dyByYear: [],
+    });
   }
 
   const hits = results.filter((x) => x.passes).sort((x, y) => y.score - x.score);
   const heldOthers = results
     .filter((x) => !x.passes && x.held)
     .sort((x, y) => x.metrics.ticker.localeCompare(y.metrics.ticker));
+  // Yearly DY for the rows shown (passing assets and holdings).
+  const dyYears = [4, 3, 2, 1, 0].map((k) => thisYear - k);
+  const shown = [...hits, ...heldOthers];
+  const yearEnds = dyYears.slice(0, -1).map((y) => lastTradingDayOfMonth(y, 12));
+  const closes = await getCloses(
+    db,
+    shown.map((x) => x.metrics.ticker),
+    yearEnds,
+  );
+  const histories = await getCashHistories(db, [
+    ...new Set(shown.map((x) => issuerCode(x.metrics.ticker))),
+  ]);
+  for (const x of shown) {
+    const t = x.metrics.ticker;
+    const asset = byTicker.get(t)!;
+    const price = (i: number) =>
+      i === dyYears.length - 1 ? x.metrics.close : (closes.get(yearEnds[i]!)?.get(t) ?? null);
+    if (asset.kind === "fii") {
+      // FIIs: only the ~12 months the B3 supplement keeps; this year only.
+      const ev = ((events.get(t) ?? []) as CorporateEvent[]).filter(
+        (e): e is Extract<CorporateEvent, { kind: "cash" }> => e.kind === "cash",
+      );
+      const ytd = ev
+        .filter((e) => e.dataCom.startsWith(String(thisYear)))
+        .reduce((sum, e) => sum + e.amount, 0);
+      x.dyByYear = dyYears.map((_, i) =>
+        i === dyYears.length - 1 && fetched.has(issuerCode(t)) && x.metrics.close > 0
+          ? ytd / x.metrics.close
+          : null,
+      );
+      continue;
+    }
+    const byType = histories.get(issuerCode(t))?.cashByType;
+    const cls = shareClassOf(asset.spec);
+    const types = byType ? Object.keys(byType) : [];
+    // The asset's own class; a company with a single class pays the same on every ticker.
+    const perYear = byType
+      ? (cls && byType[cls]) || (types.length === 1 ? byType[types[0]!] : undefined)
+      : undefined;
+    x.dyByYear = dyYears.map((y, i) => {
+      const p = price(i);
+      if (!perYear || !p) return null;
+      return (perYear[String(y)] ?? 0) / p;
+    });
+  }
+
   const funnel = (["stock", "fii"] as const).map((group) => {
     const mine = results.filter((x) =>
       group === "fii" ? x.metrics.kind === "fii" : x.metrics.kind !== "fii",
@@ -235,7 +299,7 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
         .sort((a, b) => b.failed + b.missing - (a.failed + a.missing)),
     };
   });
-  return { sessionDate, hits, heldOthers, examined: tickers.length, funnel };
+  return { sessionDate, hits, heldOthers, examined: tickers.length, dyYears, funnel };
 }
 
 /** The list for the daily email: the 10 best, in the digest's format. */

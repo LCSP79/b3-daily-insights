@@ -53,6 +53,7 @@ function toRow(x: DipRow, rank: number | null): OpportunityRow {
     return6m: m.return6m,
     returnYtd: m.returnYtd,
     return12m: m.return12m,
+    dyByYear: x.dyByYear,
     why: [...x.failed, ...(x.missing.length ? ["sem dados para: " + x.missing.join("; ")] : [])],
   };
 }
@@ -65,6 +66,14 @@ async function Oportunidades() {
   if (!last) return <p className="muted">Ainda não há cotações.</p>;
 
   const s = await runDipScreen(db, last);
+  const isFii = (x: DipRow) => x.metrics.kind === "fii";
+  const group = (fii: boolean) => ({
+    hits: s.hits.filter((x) => isFii(x) === fii),
+    held: s.heldOthers.filter((x) => isFii(x) === fii),
+    examined: s.funnel.find((f) => f.kind === (fii ? "fii" : "stock"))?.examined ?? 0,
+  });
+  const stocks = group(false);
+  const fiis = group(true);
   const stockRules = DIP_RULES.filter((r) => r.kinds.includes("stock"));
   const fiiRules = DIP_RULES.filter((r) => r.kinds.includes("fii"));
 
@@ -72,15 +81,37 @@ async function Oportunidades() {
     <>
       <section className="card">
         <h2>
-          Boas oportunidades de compra<small>comprar na queda, empresas saudáveis</small>
+          Boas oportunidades de compra — ações<small>comprar na queda, empresas saudáveis</small>
         </h2>
         <p className="muted">
-          Fechamento de {formatDate(last)}. {s.hits.length} ativos passaram em todas as regras, de{" "}
-          {s.examined} com liquidez suficiente. Clique no título de uma coluna para ordenar.
+          Fechamento de {formatDate(last)}. {stocks.hits.length} ações e units passaram em todas as
+          regras, de {stocks.examined} com liquidez suficiente. Clique no título de uma coluna para
+          ordenar. DY por ano: proventos com data-com no ano ÷ fechamento do fim do ano, pelo
+          histórico da B3 (carregue em Administração → Histórico de proventos).
         </p>
         <OpportunitiesTable
-          hits={s.hits.map((x, i) => toRow(x, i + 1))}
-          held={s.heldOthers.map((x) => toRow(x, null))}
+          hits={stocks.hits.map((x, i) => toRow(x, i + 1))}
+          held={stocks.held.map((x) => toRow(x, null))}
+          dyYears={s.dyYears}
+          storageKey="oportunidades:acoes:colunas-ocultas"
+        />
+      </section>
+
+      <section className="card">
+        <h2>
+          Boas oportunidades de compra — FIIs<small>comprar na queda, rendimento regular</small>
+        </h2>
+        <p className="muted">
+          {fiis.hits.length} FIIs passaram em todas as regras, de {fiis.examined} com liquidez
+          suficiente. O DY dos anos anteriores ainda não está disponível para FIIs (a B3 só informa
+          os últimos 12 meses).
+        </p>
+        <OpportunitiesTable
+          hits={fiis.hits.map((x, i) => toRow(x, i + 1))}
+          held={fiis.held.map((x) => toRow(x, null))}
+          dyYears={s.dyYears}
+          storageKey="oportunidades:fiis:colunas-ocultas"
+          defaultHidden={["newLowLast5", ...s.dyYears.slice(0, -1).map((y) => `dy-${y}`), "health"]}
         />
       </section>
 
