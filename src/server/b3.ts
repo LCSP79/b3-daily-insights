@@ -136,7 +136,7 @@ export async function downloadAndParse(
 
     const reader = res.body.getReader();
     let bytes = 0;
-    let head = new Uint8Array(0); // bytes until the local header is complete
+    let head: Uint8Array = new Uint8Array(0); // bytes until the local header is complete
     let dataStarted = false;
 
     for (;;) {
@@ -148,7 +148,7 @@ export async function downloadAndParse(
         break;
       }
       bytes += value.length;
-      let chunk = value;
+      let chunk: Uint8Array = value;
 
       if (!dataStarted) {
         head = concat(head, chunk);
