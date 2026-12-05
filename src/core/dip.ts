@@ -153,6 +153,9 @@ export interface DipResult {
   passes: boolean;
   /** Short pt-BR reasons for each failed rule. */
   failed: string[];
+  /** Ids of the failed rules, and of those without data. */
+  failedIds: string[];
+  missingIds: string[];
   /** Rules without data. */
   missing: string[];
   score: number;
@@ -163,11 +166,18 @@ export interface DipResult {
 export function evaluateDip(m: DipMetrics, today: string): DipResult {
   const failed: string[] = [];
   const missing: string[] = [];
+  const failedIds: string[] = [];
+  const missingIds: string[] = [];
   for (const r of DIP_RULES) {
     if (!r.kinds.includes(m.kind)) continue;
     const ok = r.test(m, today);
-    if (ok === null) missing.push(r.label);
-    else if (!ok) failed.push(r.why(m));
+    if (ok === null) {
+      missing.push(r.label);
+      missingIds.push(r.id);
+    } else if (!ok) {
+      failed.push(r.why(m));
+      failedIds.push(r.id);
+    }
   }
   const specificFall =
     m.drawdown52w !== null &&
@@ -178,6 +188,8 @@ export function evaluateDip(m: DipMetrics, today: string): DipResult {
     passes: failed.length === 0 && missing.length === 0,
     failed,
     missing,
+    failedIds,
+    missingIds,
     // Bigger fall and higher yield first; health joins the score when CVM data arrives.
     score: -(m.drawdown52w ?? 0) + (m.dividendYield12m ?? 0),
     specificFall,

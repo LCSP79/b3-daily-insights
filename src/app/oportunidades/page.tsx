@@ -103,6 +103,34 @@ async function Oportunidades() {
             foi bem pior que a do mercado — não exclui, mas pede mais cuidado.
           </p>
         </section>
+        <section className="card" style={{ gridColumn: "1 / -1" }}>
+          <h2>Por que ficaram de fora</h2>
+          <div className="grid two">
+            {s.funnel.map((f) => (
+              <div key={f.kind}>
+                <p style={{ fontWeight: 600, margin: "0 0 0.25rem" }}>
+                  {f.kind === "fii" ? "FIIs" : "Ações e units"}: {f.examined} com liquidez
+                  examinados,{" "}
+                  {s.hits.filter((h) => (f.kind === "fii") === (h.metrics.kind === "fii")).length}{" "}
+                  passaram
+                </p>
+                <ul className="plain">
+                  {f.byRule.map((r) => (
+                    <li key={r.id}>
+                      {DIP_RULES.find((x) => x.id === r.id)?.label.replace(/^FIIs: /, "") ?? r.id}:{" "}
+                      {r.failed} não passaram
+                      {r.missing ? `, ${r.missing} sem dados` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.75rem 0 0" }}>
+            Um ativo pode falhar em mais de uma regra, então as contagens se sobrepõem.
+          </p>
+        </section>
+
         <section className="card">
           <h2>Ainda não aplicadas (balanços da CVM)</h2>
           <ul className="plain">

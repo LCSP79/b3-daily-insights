@@ -33,6 +33,12 @@ export interface DipScreen {
   heldOthers: DipRow[];
   /** Assets examined after the liquidity pre-filter. */
   examined: number;
+  /** Per asset type: how many examined, and how many failed (or lacked data for) each rule. */
+  funnel: {
+    kind: "stock" | "fii";
+    examined: number;
+    byRule: { id: string; failed: number; missing: number }[];
+  }[];
 }
 
 /**
@@ -146,7 +152,24 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   const heldOthers = results
     .filter((x) => !x.passes && x.held)
     .sort((x, y) => x.metrics.ticker.localeCompare(y.metrics.ticker));
-  return { sessionDate, hits, heldOthers, examined: tickers.length };
+  const funnel = (["stock", "fii"] as const).map((group) => {
+    const mine = results.filter((x) =>
+      group === "fii" ? x.metrics.kind === "fii" : x.metrics.kind !== "fii",
+    );
+    const ids = [...new Set(mine.flatMap((x) => [...x.failedIds, ...x.missingIds]))];
+    return {
+      kind: group,
+      examined: mine.length,
+      byRule: ids
+        .map((id) => ({
+          id,
+          failed: mine.filter((x) => x.failedIds.includes(id)).length,
+          missing: mine.filter((x) => x.missingIds.includes(id)).length,
+        }))
+        .sort((a, b) => b.failed + b.missing - (a.failed + a.missing)),
+    };
+  });
+  return { sessionDate, hits, heldOthers, examined: tickers.length, funnel };
 }
 
 /** The list for the daily email: the 10 best, in the digest's format. */

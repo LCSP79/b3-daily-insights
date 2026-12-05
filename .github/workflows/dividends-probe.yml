@@ -7,6 +7,7 @@ on:
       - "scripts/probe-dividends.ts"
       - "scripts/probe-crypto.ts"
       - "scripts/probe-bcb.ts"
+      - "scripts/probe-dip.ts"
       - ".github/workflows/dividends-probe.yml"
   workflow_dispatch:
 
@@ -24,4 +25,4 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/probe-bcb.ts
+      - run: npx tsx scripts/probe-dip.ts
