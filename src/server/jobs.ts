@@ -1,5 +1,5 @@
 import type { Db } from "mongodb";
-import { isComplete, parseCotahist, type AssetKind } from "@/core/cotahist";
+import { isComplete, type AssetKind } from "@/core/cotahist";
 import {
   addDays,
   isTradingDay,
@@ -14,7 +14,7 @@ import { buildDailyPosition, type Quote } from "@/core/report";
 import { generateInsights } from "@/core/insights";
 import { PROVISIONAL_RULES, runScreen, type Candidate } from "@/core/screen";
 import { digestSubject, renderDigestText, type Digest } from "@/core/digest";
-import { downloadDaily, downloadYear, type DownloadOptions } from "./b3";
+import { parseDaily, parseYear, type DownloadOptions } from "./b3";
 import {
   ensureSchema,
   finishRun,
@@ -58,7 +58,7 @@ export async function ingestDay(
   }
 
   await startRun(db, "day", date);
-  const dl = await downloadDaily(date, opts.download);
+  const dl = await parseDaily(date, opts.download);
   if (dl.status === "not_found") {
     await finishRun(db, "day", date, { status: "not_published" });
     return { status: "not_published", date };
@@ -68,7 +68,7 @@ export async function ingestDay(
     return { status: "error", date, message: dl.message };
   }
 
-  const parsed = parseCotahist(dl.text);
+  const parsed = dl.result;
   const problem = !isComplete(parsed)
     ? `incomplete file (declared ${parsed.declaredRecords}, seen ${parsed.seenRecords})`
     : parsed.errors.length > 0
@@ -103,7 +103,7 @@ export async function ingestYear(
   const key = String(year);
   await startRun(db, "year", key);
 
-  const dl = await downloadYear(year, opts.download);
+  const dl = await parseYear(year, opts.download);
   if (dl.status !== "ok") {
     const status = dl.status === "not_found" ? "not_published" : "error";
     const message = dl.status === "error" ? dl.message : undefined;
@@ -111,7 +111,7 @@ export async function ingestYear(
     return { status, year, message };
   }
 
-  const parsed = parseCotahist(dl.text);
+  const parsed = dl.result;
   if (!isComplete(parsed)) {
     const message = `incomplete file (declared ${parsed.declaredRecords}, seen ${parsed.seenRecords})`;
     await finishRun(db, "year", key, { status: "error", message, fileBytes: dl.bytes });
@@ -120,7 +120,9 @@ export async function ingestYear(
 
   const rows = await replaceQuotes(db, parsed.quotes);
   await upsertAssets(db, parsed.quotes);
-  const days = [...new Set(parsed.quotes.map((q) => q.date))];
+  const perDay = new Map<string, number>();
+  for (const q of parsed.quotes) perDay.set(q.date, (perDay.get(q.date) ?? 0) + 1);
+  const days = [...perDay.keys()];
   const now = new Date();
   await db.collection(COLLECTIONS.ingestRuns).bulkWrite(
     days.map((d) => ({
@@ -131,7 +133,7 @@ export async function ingestYear(
             scope: "day",
             key: d,
             status: "ok",
-            rows: parsed.quotes.filter((q) => q.date === d).length,
+            rows: perDay.get(d),
             startedAt: now,
             finishedAt: now,
             message: `from yearly ${year}`,

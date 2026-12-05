@@ -8,9 +8,36 @@
  */
 import { parseCotahist, isComplete, classify } from "../src/core/cotahist";
 import { previousTradingDay, dateInZone, isTradingDay, B3_TIME_ZONE } from "../src/core/calendar";
-import { downloadDaily } from "../src/server/b3";
+import { downloadDaily, parseDaily, parseYear } from "../src/server/b3";
+
+/** --year YYYY: stream a whole yearly file and report time and peak memory. */
+async function probeYear(year: number) {
+  const started = Date.now();
+  let peak = 0;
+  const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage().rss)), 200);
+  const r = await parseYear(year);
+  clearInterval(timer);
+  peak = Math.max(peak, process.memoryUsage().rss);
+  const mb = (b: number) => Math.round(b / 1024 / 1024);
+  if (r.status !== "ok") {
+    console.error(`Year ${year}: ${JSON.stringify(r)}`);
+    process.exit(1);
+  }
+  const days = new Set(r.result.quotes.map((q) => q.date)).size;
+  console.log(
+    `Year ${year}: ${mb(r.bytes)} MB zipped, ${r.result.seenRecords} records, ` +
+      `${r.result.quotes.length} kept over ${days} sessions, complete=${isComplete(r.result)}, ` +
+      `errors=${r.result.errors.length}, ${Math.round((Date.now() - started) / 1000)}s, peak RSS ${mb(peak)} MB`,
+  );
+  if (!isComplete(r.result) || r.result.errors.length > 0 || peak > 1500 * 1024 * 1024) {
+    console.error("PROBE FAILED (year)");
+    process.exit(1);
+  }
+  console.log("PROBE OK (year)");
+}
 
 async function main() {
+  if (process.argv[2] === "--year") return probeYear(Number(process.argv[3]));
   const asked = process.argv[2];
   let date = asked ?? dateInZone(new Date(), B3_TIME_ZONE);
   if (!asked && !isTradingDay(date)) date = previousTradingDay(date);
@@ -86,7 +113,22 @@ async function main() {
     check("GOLD11", "etf"),
   ];
 
+  // The streaming path must agree with the whole-file parse.
+  const streamed = await parseDaily(date);
+  if (streamed.status !== "ok") {
+    console.error(`Streaming download failed: ${JSON.stringify(streamed)}`);
+    process.exit(1);
+  }
+  const same =
+    streamed.result.quotes.length === kept.quotes.length &&
+    streamed.result.seenRecords === kept.seenRecords &&
+    streamed.result.quotes.every(
+      (q, i) => q.ticker === kept.quotes[i]!.ticker && q.close === kept.quotes[i]!.close,
+    );
+  console.log(`Streaming parse agrees with whole-file parse: ${same}`);
+
   const problems: string[] = [];
+  if (!same) problems.push("streaming parse differs");
   if (!isComplete(all)) problems.push("trailer count does not match records");
   if (all.errors.length > 0)
     problems.push(`${all.errors.length} parse errors, first: ${JSON.stringify(all.errors[0])}`);

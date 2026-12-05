@@ -21,7 +21,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -32,3 +32,5 @@ jobs:
       - run: npx tsx scripts/probe-b3.ts $PROBE_DATE
         env:
           PROBE_DATE: ${{ github.event.inputs.date }}
+      - name: Stream a full yearly file and measure memory
+        run: npx tsx scripts/probe-b3.ts --year 2025
