@@ -267,10 +267,12 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       cashFlows: seed("cash_flows_seed.csv"),
       fixedIncome: seed("fixed_income_seed.csv"),
       valuations: seed("valuations_seed.csv"),
+      receivables: seed("receivables_seed.csv"),
     };
     const first = await importPhase3Seeds(db, files);
     expect(first.flows.inserted).toBe(97);
     expect(first.lots).toBe(13);
+    expect(first.receivables).toBe(8);
     const again = await importPhase3Seeds(db, files);
     expect(again.flows).toEqual({ inserted: 0, existing: 97 });
   });
@@ -325,6 +327,10 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       6,
     );
     expect(d.receivables.every((r) => r.net > 0 && r.net <= r.gross)).toBe(true);
+    // CMIG4/VIVT3 sold before the trade history: typed from XP's screen (R$ 198,05 gross).
+    const manual = d.receivables.filter((r) => r.source === "manual");
+    expect(manual).toHaveLength(8);
+    expect(manual.reduce((s, r) => s + r.gross, 0)).toBeCloseTo(198.05, 2);
     expect(d.reserve!.months).toBeGreaterThan(0);
     expect(d.allocation.reduce((s, a) => s + a.weight, 0)).toBeCloseTo(1, 9);
     expect(d.byAccount.map((a) => a.account).sort()).toEqual(["Binance", "XP"]);

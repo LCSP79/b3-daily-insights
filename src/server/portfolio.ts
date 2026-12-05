@@ -22,7 +22,10 @@ import {
   latestQuoteDate,
   loadCashFlows,
   loadFixedIncome,
+  loadManualReceivables,
   loadValuations,
+  replaceManualReceivables,
+  type ManualReceivableDoc,
   replaceFixedIncome,
   saveRates,
   saveValuations,
@@ -135,9 +138,34 @@ export function parseValuationsCsv(text: string): ValuationDoc[] {
   }));
 }
 
+/**
+ * Proventos receivable that the app cannot compute: shares sold before its
+ * trade history (copied from XP's screen). Each lasts until its payment
+ * date passes the account cash figure's date.
+ */
+export function parseReceivablesCsv(text: string): ManualReceivableDoc[] {
+  const seen = new Map<string, number>();
+  return parseCsv(text).map((r) => {
+    const base = `${r.account}|${r.ticker}|${r.kind}|${r.payment_date}|${r.gross}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return {
+      _id: `${base}|${n}`,
+      account: r.account!,
+      ticker: r.ticker!,
+      cashKind: r.kind!,
+      paymentDate: r.payment_date!,
+      units: Number(r.units),
+      gross: Number(r.gross),
+      net: Number(r.net),
+      note: r.note || undefined,
+    };
+  });
+}
+
 export async function importPhase3Seeds(
   db: Db,
-  files: { cashFlows: string; fixedIncome: string; valuations: string },
+  files: { cashFlows: string; fixedIncome: string; valuations: string; receivables?: string },
 ) {
   await ensureSchema(db);
   const flows = await upsertCashFlows(
@@ -146,7 +174,10 @@ export async function importPhase3Seeds(
   );
   const lots = await replaceFixedIncome(db, parseFixedIncomeCsv(files.fixedIncome));
   const valuations = await saveValuations(db, parseValuationsCsv(files.valuations), false);
-  return { flows, lots, valuations };
+  const receivables = files.receivables
+    ? await replaceManualReceivables(db, parseReceivablesCsv(files.receivables))
+    : 0;
+  return { flows, lots, valuations, receivables };
 }
 
 /* ------------------------------------------------------------------ */
@@ -321,7 +352,33 @@ export async function buildDashboard(
     notes.push("Renda fixa ainda não importada (Administração → Carteira).");
 
   const holdings = holdingsView.position;
-  const receivables = holdingsView.receivables;
+  const computed = holdingsView.receivables.map((r) => ({ ...r, source: "b3" as const }));
+  const manual = (await loadManualReceivables(db))
+    .filter((m) => inAccount(m.account) && m.paymentDate > cashAsOf)
+    // Skip one the app already computes (same asset, payment day and amount).
+    .filter(
+      (m) =>
+        !computed.some(
+          (c) =>
+            c.ticker === m.ticker &&
+            c.paymentDate === m.paymentDate &&
+            Math.abs(c.gross - m.gross) < 0.01,
+        ),
+    )
+    .map((m): Receivable => ({
+      ticker: m.ticker,
+      account: m.account,
+      cashKind: m.cashKind,
+      dataCom: "",
+      paymentDate: m.paymentDate,
+      units: m.units,
+      gross: m.gross,
+      net: m.net,
+      source: "manual",
+    }));
+  const receivables = [...computed, ...manual].sort((a, b) =>
+    (a.paymentDate ?? "9").localeCompare(b.paymentDate ?? "9"),
+  );
   // Gross, as XP counts them in its total (checked on XP's screen, 06/12/2026).
   const receivablesTotal = receivables.reduce((s, r) => s + r.gross, 0);
   const total = holdings.total.marketValue + fixedIncomeTotal + cash + receivablesTotal;

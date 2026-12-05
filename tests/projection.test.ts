@@ -104,3 +104,14 @@ describe("per-account receivables", () => {
     expect(s[0]).toMatchObject({ account: "XP", receivable: 25, value: 25, cash: 0 });
   });
 });
+
+describe("manual receivables seed", () => {
+  it("parses the XP entries for shares sold before the trade history", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { parseReceivablesCsv } = await import("@/server/portfolio");
+    const rows = parseReceivablesCsv(readFileSync("data/seed/receivables_seed.csv", "utf8"));
+    expect(rows).toHaveLength(8);
+    expect(new Set(rows.map((r) => r._id)).size).toBe(8); // two identical CMIG4 lines stay apart
+    expect(rows.reduce((s, r) => s + r.gross, 0)).toBeCloseTo(198.05, 2);
+  });
+});

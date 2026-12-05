@@ -24,6 +24,7 @@ export const COLLECTIONS = {
   fixedIncome: "fixed_income",
   valuations: "valuations",
   settings: "settings",
+  manualReceivables: "manual_receivables",
 } as const;
 
 /** One session's prices for one ticker. Prices are raw (unadjusted). */
@@ -679,4 +680,31 @@ export async function getAssetNames(db: Db, tickers: readonly string[]) {
     .find({ _id: { $in: [...tickers] } }, { projection: { name: 1 } })
     .toArray();
   return new Map(docs.map((d) => [d._id, d.name?.trim() ?? ""]));
+}
+
+export interface ManualReceivableDoc {
+  _id: string;
+  account: string;
+  ticker: string;
+  cashKind: string;
+  paymentDate: string;
+  units: number;
+  gross: number;
+  net: number;
+  note?: string;
+}
+
+/** Replace the manual receivables with the seed's content. */
+export async function replaceManualReceivables(db: Db, docs: readonly ManualReceivableDoc[]) {
+  const col = db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables);
+  await col.deleteMany({ _id: { $nin: docs.map((d) => d._id) } });
+  if (docs.length)
+    await col.bulkWrite(
+      docs.map((d) => ({ replaceOne: { filter: { _id: d._id }, replacement: d, upsert: true } })),
+    );
+  return docs.length;
+}
+
+export async function loadManualReceivables(db: Db) {
+  return db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables).find().toArray();
 }

@@ -406,12 +406,17 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                               <summary>{d.receivables.length} lançamentos</summary>
                               <ul className="plain">
                                 {d.receivables.map((r) => (
-                                  <li key={`${r.ticker}-${r.dataCom}-${r.cashKind}`}>
+                                  <li
+                                    key={`${r.ticker}-${r.dataCom}-${r.paymentDate}-${r.cashKind}-${r.gross}`}
+                                  >
                                     {r.ticker} · {r.cashKind}
                                     {r.paymentDate
                                       ? ` · paga ${formatDate(r.paymentDate)}`
                                       : ""} · {formatBRL(r.gross)}
                                     {r.cashKind === "jcp" ? ` (líquido ≈ ${formatBRL(r.net)})` : ""}
+                                    {r.source === "manual"
+                                      ? " · ação já vendida (informado pela XP)"
+                                      : ""}
                                   </li>
                                 ))}
                               </ul>

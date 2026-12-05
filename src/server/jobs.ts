@@ -347,7 +347,10 @@ export interface Receivable {
   ticker: string;
   account: string;
   cashKind: string;
+  /** Empty for manual entries copied from the broker. */
   dataCom: string;
+  /** "b3" = computed from B3 events and the trade history; "manual" = typed from the broker's screen. */
+  source?: "b3" | "manual";
   paymentDate?: string;
   units: number;
   gross: number;

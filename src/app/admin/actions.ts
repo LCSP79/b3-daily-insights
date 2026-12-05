@@ -70,13 +70,15 @@ export async function importSeedAction(): Promise<ActionState> {
       cashFlows: await seed("cash_flows_seed.csv"),
       fixedIncome: await seed("fixed_income_seed.csv"),
       valuations: await seed("valuations_seed.csv"),
+      receivables: await seed("receivables_seed.csv"),
     });
     return {
       ok: true,
       message:
         `${r.inserted} operações novas importadas, ${r.existing} já existiam. ` +
         `Aportes e retiradas: ${p3.flows.inserted} novos, ${p3.flows.existing} já existiam. ` +
-        `Renda fixa: ${p3.lots} títulos. Posições anotadas na planilha: ${p3.valuations}.`,
+        `Renda fixa: ${p3.lots} títulos. Posições anotadas na planilha: ${p3.valuations}. ` +
+        `Proventos a receber de ações já vendidas: ${p3.receivables}.`,
       detail: pending ? `Aguardando dados (quantidade/preço): ${pending}.` : undefined,
     };
   } catch (err) {
