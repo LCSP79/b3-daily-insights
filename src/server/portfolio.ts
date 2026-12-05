@@ -243,16 +243,42 @@ export interface Dashboard {
   allocation: { key: AllocationKey; label: string; value: number; weight: number }[];
   /** Value, net contributions and result per broker account. */
   byAccount: AccountSummary[];
+  /** Every account known, whatever the filter; and the filter applied. */
+  accounts: string[];
+  account: string | null;
   monthly: MonthPoint[];
   notes: string[];
 }
 
-export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dashboard | null> {
+/**
+ * Real value of one account from a stored snapshot. Computed snapshots carry
+ * `byAccount`; the workbook's typed totals only split crypto out, and all
+ * crypto sits at Binance while everything else sits at XP.
+ */
+export function snapshotValueFor(
+  v: Pick<ValuationDoc, "total" | "byClass" | "byAccount">,
+  account?: string,
+) {
+  if (!account) return v.total;
+  if (v.byAccount) return v.byAccount[account] ?? 0;
+  const crypto = v.byClass.crypto ?? 0;
+  if (account === "Binance") return crypto;
+  if (account === "XP") return v.total - crypto;
+  return null;
+}
+
+export async function buildDashboard(
+  db: Db,
+  sessionDate?: string,
+  opts: { account?: string } = {},
+): Promise<Dashboard | null> {
   const session = sessionDate ?? (await latestQuoteDate(db));
   if (!session) return null;
+  const account = opts.account;
+  const inAccount = (a: string) => !account || a === account;
 
-  const [holdingsView, lots, flowDocs, cdi, valuations, audDoc] = await Promise.all([
-    buildHoldings(db, session),
+  const [holdingsView, allLots, allFlows, cdi, valuations, audDoc] = await Promise.all([
+    buildHoldings(db, session, { account }),
     loadFixedIncome(db),
     loadCashFlows(db),
     getCdi(db, HISTORY_START),
@@ -260,6 +286,11 @@ export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dash
     latestAud(db, session),
   ]);
   const notes: string[] = [];
+  const accounts = [
+    ...new Set([...allFlows.map((f) => f.account), ...allLots.map((l) => l.account)]),
+  ].sort();
+  const lots = allLots.filter((l) => inAccount(l.account));
+  const flowDocs = allFlows.filter((f) => inAccount(f.account));
 
   const fi = valueFixedIncome(lots, session, cdi).map((v) => ({ ...v, label: lotLabel(v.lot) }));
   const cash = fi.filter((v) => v.lot.product === "Saldo").reduce((s, v) => s + v.value, 0);
@@ -267,7 +298,8 @@ export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dash
   const fixedIncomeTotal = fixedIncome.reduce((s, v) => s + v.value, 0);
   if (fi.some((v) => v.basis === "estimated"))
     notes.push("Renda fixa: último valor informado pela XP, corrigido pelo CDI desde então.");
-  if (lots.length === 0) notes.push("Renda fixa ainda não importada (Administração → Carteira).");
+  if (allLots.length === 0)
+    notes.push("Renda fixa ainda não importada (Administração → Carteira).");
 
   const holdings = holdingsView.position;
   const total = holdings.total.marketValue + fixedIncomeTotal + cash;
@@ -339,7 +371,11 @@ export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dash
     }));
 
   // Month by month: contributions, CDI shadow and the real value where known.
-  const realByDate = new Map(valuations.map((v) => [v.date, v.total]));
+  const realByDate = new Map<string, number>();
+  for (const v of valuations) {
+    const x = snapshotValueFor(v, account);
+    if (x !== null) realByDate.set(v.date, x);
+  }
   realByDate.set(session, total);
   const realDates = [...realByDate.keys()].sort();
   const monthly: MonthPoint[] = monthEnds(shadowSeries).map((p) => {
@@ -384,6 +420,8 @@ export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dash
     reserve,
     allocation,
     byAccount,
+    accounts,
+    account: account ?? null,
     monthly,
     notes,
   };

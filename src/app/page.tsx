@@ -18,13 +18,14 @@ import { Nav } from "@/components/Nav";
 import { LineChart } from "@/components/LineChart";
 import { Allocation } from "@/components/Allocation";
 import { monthLabel } from "@/components/chart-utils";
+import { lastClosedMonthLabel } from "@/core/fixed-income";
 
-export default function Home() {
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="dash">
       <Nav current="/" />
       <Suspense fallback={<p className="muted">Carregando o painel…</p>}>
-        <Painel />
+        <Painel searchParams={searchParams} />
       </Suspense>
     </main>
   );
@@ -33,11 +34,13 @@ export default function Home() {
 const sign = (v: number | null | undefined) => (v == null || v === 0 ? "" : v > 0 ? "up" : "down");
 const num = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 
-async function Painel() {
+async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const session = await getSession();
   if (!session?.user) redirect("/entrar");
 
-  const d = await buildDashboard(await getDb());
+  const conta = (await searchParams).conta;
+  const account = typeof conta === "string" && conta ? conta : undefined;
+  const d = await buildDashboard(await getDb(), undefined, { account });
   if (!d) {
     return (
       <div className="card">
@@ -53,6 +56,25 @@ async function Painel() {
 
   return (
     <>
+      <div className="filters">
+        <div className="toggle" role="group" aria-label="Corretora">
+          {[null, ...d.accounts].map((a) => (
+            <Link
+              key={a ?? "todas"}
+              href={a ? `/?conta=${encodeURIComponent(a)}` : "/"}
+              aria-current={d.account === a ? "true" : undefined}
+              className="toggle-link"
+            >
+              {a ?? "Todas"}
+            </Link>
+          ))}
+        </div>
+        {d.account ? (
+          <span className="muted" style={{ fontSize: "0.8125rem" }}>
+            Mostrando só {d.account}: posições, aportes, CDI, retorno e gráficos.
+          </span>
+        ) : null}
+      </div>
       <div className="grid kpis">
         <div className="tile hero">
           <p className="label">Patrimônio total em {formatDate(d.sessionDate)}</p>
@@ -310,54 +332,79 @@ async function Painel() {
           </div>
         </section>
 
-        <section className="card" style={{ gridColumn: "1 / -1" }}>
-          <h2>
-            Renda fixa e saldo<small>{formatBRL(d.fixedIncomeTotal + d.cash)}</small>
-          </h2>
-          <div className="scroll-x">
-            <table className="num">
-              <thead>
-                <tr>
-                  <th>Título</th>
-                  <th>Taxa</th>
-                  <th>Aplicação</th>
-                  <th>Vencimento</th>
-                  <th className="n">Aplicado</th>
-                  <th className="n">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.fixedIncome.map((f) => (
-                  <tr key={f.lot.id}>
-                    <td>
-                      {f.label}
-                      {f.lot.taxExempt ? <span className="muted"> · isento</span> : null}
-                    </td>
-                    <td>{`${num.format(f.lot.pctOfCdi * 100)}% CDI`}</td>
-                    <td>{f.lot.applicationDate ? formatDate(f.lot.applicationDate) : "—"}</td>
-                    <td>{f.lot.maturity ? formatDate(f.lot.maturity) : "—"}</td>
-                    <td className="n">{f.lot.principal ? formatBRL(f.lot.principal) : "—"}</td>
-                    <td className="n">{formatBRL(f.value)}</td>
-                  </tr>
-                ))}
-                {d.cash > 0 ? (
+        {d.fixedIncome.length || d.cash ? (
+          <section className="card" style={{ gridColumn: "1 / -1" }}>
+            <h2>
+              Renda fixa e saldo<small>{formatBRL(d.fixedIncomeTotal + d.cash)}</small>
+            </h2>
+            <div className="scroll-x">
+              <table className="num">
+                <thead>
                   <tr>
-                    <td>Saldo em conta</td>
-                    <td colSpan={4} />
-                    <td className="n">{formatBRL(d.cash)}</td>
+                    <th>Título</th>
+                    <th>Taxa</th>
+                    <th>Aplicação</th>
+                    <th>Vencimento</th>
+                    <th className="n">Aplicado</th>
+                    <th className="n">Valor</th>
+                    <th className="n">No dia</th>
+                    <th className="n">{monthLabel(lastClosedMonthLabel(d.sessionDate))}</th>
                   </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-            Valores brutos, pelo último valor mostrado pela XP
-            {d.fixedIncome[0]?.lot.lastValueDate
-              ? ` (${formatDate(d.fixedIncome[0].lot.lastValueDate)})`
-              : ""}
-            , corrigidos pelo CDI depois dessa data.
-          </p>
-        </section>
+                </thead>
+                <tbody>
+                  {d.fixedIncome.map((f) => (
+                    <tr key={f.lot.id}>
+                      <td>
+                        {f.label}
+                        {f.lot.taxExempt ? <span className="muted"> · isento</span> : null}
+                      </td>
+                      <td>{`${num.format(f.lot.pctOfCdi * 100)}% CDI`}</td>
+                      <td>{f.lot.applicationDate ? formatDate(f.lot.applicationDate) : "—"}</td>
+                      <td>{f.lot.maturity ? formatDate(f.lot.maturity) : "—"}</td>
+                      <td className="n">{f.lot.principal ? formatBRL(f.lot.principal) : "—"}</td>
+                      <td className="n">{formatBRL(f.value)}</td>
+                      <td className="n">{f.dayGain ? formatSignedBRL(f.dayGain) : "—"}</td>
+                      <td className="n">
+                        {f.lastMonthGain !== null ? formatSignedBRL(f.lastMonthGain) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                  {d.cash > 0 ? (
+                    <tr>
+                      <td>Saldo em conta</td>
+                      <td colSpan={4} />
+                      <td className="n">{formatBRL(d.cash)}</td>
+                      <td colSpan={2} />
+                    </tr>
+                  ) : null}
+                  {d.fixedIncome.length ? (
+                    <tr className="sub">
+                      <td colSpan={5}>Total da renda fixa</td>
+                      <td className="n">{formatBRL(d.fixedIncomeTotal)}</td>
+                      <td className="n">
+                        {formatSignedBRL(d.fixedIncome.reduce((s, f) => s + f.dayGain, 0))}
+                      </td>
+                      <td className="n">
+                        {formatSignedBRL(
+                          d.fixedIncome.reduce((s, f) => s + (f.lastMonthGain ?? 0), 0),
+                        )}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
+              Ganhos brutos (antes do IR nos CDBs). &quot;No dia&quot; usa o CDI do último dia
+              publicado pelo Banco Central; o mês fechado vai do último dia do mês anterior ao
+              último dia do mês. Valores pelo último valor mostrado pela XP
+              {d.fixedIncome[0]?.lot.lastValueDate
+                ? ` (${formatDate(d.fixedIncome[0].lot.lastValueDate)})`
+                : ""}
+              , corrigidos pelo CDI depois dessa data.
+            </p>
+          </section>
+        ) : null}
       </div>
 
       <div className="notes">

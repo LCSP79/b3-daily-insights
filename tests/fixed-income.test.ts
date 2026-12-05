@@ -38,3 +38,44 @@ describe("fixed income seed", () => {
     expect(cash.value).toBe(2515.77);
   });
 });
+
+describe("day and last-month gains", () => {
+  const lot = lots.find((l) => l.applicationDate === "2026-04-30")!; // 13.385,96 on 04/12 at 81,5%
+  const cdi = [
+    { date: "2026-10-30", value: 0.05 },
+    { date: "2026-11-03", value: 0.05 },
+    { date: "2026-11-30", value: 0.05 },
+    { date: "2026-12-01", value: 0.05 },
+    { date: "2026-12-02", value: 0.05 },
+    { date: "2026-12-03", value: 0.05 },
+    { date: "2026-12-04", value: 0.05 },
+  ];
+  const f = 1 + 0.0005 * 0.815;
+
+  it("discounts XP's value back in time and grows it forward", async () => {
+    const { lotValueAt } = await import("@/core/fixed-income");
+    expect(lotValueAt(lot, "2026-12-03", cdi)).toBeCloseTo(13_385.96 / f, 6);
+    expect(lotValueAt(lot, "2026-11-30", cdi)).toBeCloseTo(13_385.96 / f ** 4, 6);
+    expect(lotValueAt(lot, "2026-04-29", cdi)).toBeNull();
+  });
+
+  it("day gain uses the latest published CDI day when today's is not out yet", () => {
+    const v = valueFixedIncome([lot], "2026-12-07", cdi)[0]!;
+    // 04/12 is the last CDI day: gain of 04/12 over 03/12.
+    expect(v.dayGain).toBeCloseTo(13_385.96 - 13_385.96 / f, 6);
+  });
+
+  it("day gain = one day of CDI; last month = November's accrual", () => {
+    const v = valueFixedIncome([lot], "2026-12-04", cdi)[0]!;
+    expect(v.dayGain).toBeCloseTo(13_385.96 - 13_385.96 / f, 6);
+    // Nov/2026 holds two CDI days in this fixture (03/11 and 30/11).
+    const end = 13_385.96 / f ** 4;
+    expect(v.lastMonthGain).toBeCloseTo(end - end / f ** 2, 6);
+  });
+
+  it("a lot applied during the month counts from its principal", () => {
+    const fresh = { ...lot, applicationDate: "2026-11-03", principal: 13_000 };
+    const v = valueFixedIncome([fresh], "2026-12-04", cdi)[0]!;
+    expect(v.lastMonthGain).toBeCloseTo(13_385.96 / f ** 4 - 13_000, 6);
+  });
+});

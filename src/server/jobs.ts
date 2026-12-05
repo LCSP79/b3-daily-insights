@@ -335,14 +335,16 @@ export interface UpcomingDistribution {
 }
 
 /** B3 and crypto holdings on a session: position table, insights and events. */
-export async function buildHoldings(db: Db, sessionDate: string) {
+export async function buildHoldings(db: Db, sessionDate: string, opts: { account?: string } = {}) {
   const stored = await loadTransactions(db);
   const tickers = [...new Set(stored.map((t) => t.ticker))];
   const events = await eventsForTickers(db, tickers);
   const transactions = [...stored, ...shareEventsAsTransactions(events, stored, sessionDate)];
 
-  const positions = openPositions(computePositions(transactions, { asOf: sessionDate }));
-  const held = positions.map((p) => p.ticker);
+  const positions = openPositions(computePositions(transactions, { asOf: sessionDate })).filter(
+    (p) => !opts.account || p.account === opts.account,
+  );
+  const held = [...new Set(positions.map((p) => p.ticker))];
   const prevDate = previousTradingDay(sessionDate);
 
   const closes = await getCloses(db, held, [sessionDate, prevDate]);
@@ -377,7 +379,7 @@ export async function buildHoldings(db: Db, sessionDate: string) {
       )
         continue;
       const atDataCom = computePositions(transactions, { asOf: e.dataCom }).find(
-        (x) => x.ticker === p.ticker,
+        (x) => x.ticker === p.ticker && x.account === p.account,
       );
       total += (atDataCom?.quantity ?? 0) * e.amount;
     }

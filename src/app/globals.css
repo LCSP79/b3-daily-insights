@@ -587,3 +587,15 @@ table.sortable th .sort-mark {
   margin-left: 0.2em;
   color: var(--muted);
 }
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.filters .toggle {
+  margin-bottom: 0;
+}

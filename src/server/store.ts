@@ -618,6 +618,8 @@ export interface ValuationDoc {
   total: number;
   /** BRL by asset class. */
   byClass: Record<string, number>;
+  /** BRL by broker account (computed snapshots only). */
+  byAccount?: Record<string, number>;
   /** "manual" = typed in the owner's workbook; "computed" = the app. */
   source: "manual" | "computed";
   savedAt: Date;

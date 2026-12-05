@@ -54,37 +54,81 @@ export function parseFixedIncomeCsv(text: string): FixedIncomeLot[] {
 export interface LotValue {
   lot: FixedIncomeLot;
   value: number;
-  /** "xp" when the value is XP's own figure, "estimated" when accrued after it. */
+  /** "xp" when the value is XP's own figure, "estimated" when accrued from it. */
   basis: "xp" | "estimated";
+  /** Gross gain on the day (CDI of `date` × % contracted). */
+  dayGain: number;
+  /** Gross gain in the last closed calendar month, when the lot existed. */
+  lastMonthGain: number | null;
 }
 
-/** Value of each active lot at the end of `date`. */
+/**
+ * Gross value of a lot at the end of `date`, anchored on XP's figure: grown
+ * by % of CDI after XP's date, discounted by it before (down to the
+ * application date, where the value is the principal). Null when the lot did
+ * not exist yet or has no XP figure.
+ */
+export function lotValueAt(
+  lot: FixedIncomeLot,
+  date: string,
+  cdi: readonly DailyRate[],
+): number | null {
+  if (lot.lastValue === undefined || !lot.lastValueDate) return null;
+  if (lot.applicationDate && date < lot.applicationDate) return null;
+  if (lot.pctOfCdi === 0 || date === lot.lastValueDate) return lot.lastValue;
+  if (date > lot.lastValueDate) {
+    const until = lot.maturity && lot.maturity < date ? lot.maturity : date;
+    return accrueByCdi(lot.lastValue, lot.lastValueDate, until, lot.pctOfCdi, cdi);
+  }
+  const factor = accrueByCdi(1, date, lot.lastValueDate, lot.pctOfCdi, cdi);
+  return lot.lastValue / factor;
+}
+
+/** Last day of the month before `date`'s month, and of the month before that. */
+function lastClosedMonth(date: string): { start: string; end: string } {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7));
+  const end = new Date(Date.UTC(y, m - 1, 0)); // last day of previous month
+  const start = new Date(Date.UTC(y, m - 2, 0)); // last day of the month before
+  return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+}
+
+/** Value of each active lot at the end of `date`, with its day and last-month gains. */
 export function valueFixedIncome(
   lots: readonly FixedIncomeLot[],
   date: string,
   cdi: readonly DailyRate[],
 ): LotValue[] {
   const out: LotValue[] = [];
+  const month = lastClosedMonth(date);
+  // Day gain: the latest published CDI day on or before `date` (CDI comes
+  // out the next morning), against the business day before it.
+  const published = cdi.filter((c) => c.date <= date).map((c) => c.date);
+  const d1 = published.at(-1);
+  const d0 = published.at(-2);
   for (const lot of lots) {
-    if (lot.status !== "active" || lot.lastValue === undefined || !lot.lastValueDate) continue;
-    if (lot.applicationDate && lot.applicationDate > date) continue;
-    if (date <= lot.lastValueDate || lot.pctOfCdi === 0) {
-      out.push({
-        lot,
-        value: lot.lastValue,
-        basis: date === lot.lastValueDate ? "xp" : "estimated",
-      });
-      continue;
-    }
-    const until = lot.maturity && lot.maturity < date ? lot.maturity : date;
+    if (lot.status !== "active") continue;
+    const value = lotValueAt(lot, date, cdi);
+    if (value === null) continue;
+    const v1 = d1 ? lotValueAt(lot, d1, cdi) : null;
+    const v0 = d0 ? lotValueAt(lot, d0, cdi) : null;
+    const end = lotValueAt(lot, month.end, cdi);
+    let start = lotValueAt(lot, month.start, cdi);
+    // Applied during that month: the gain counts from the principal.
+    if (start === null && end !== null && lot.applicationDate && lot.applicationDate <= month.end)
+      start = lot.principal ?? null;
     out.push({
       lot,
-      value: accrueByCdi(lot.lastValue, lot.lastValueDate, until, lot.pctOfCdi, cdi),
-      basis: "estimated",
+      value,
+      basis: date === lot.lastValueDate ? "xp" : "estimated",
+      dayGain: lot.pctOfCdi === 0 || v1 === null || v0 === null ? 0 : v1 - v0,
+      lastMonthGain: lot.pctOfCdi === 0 || end === null || start === null ? null : end - start,
     });
   }
   return out;
 }
+
+export const lastClosedMonthLabel = (date: string) => lastClosedMonth(date).end.slice(0, 7);
 
 export const lotLabel = (lot: FixedIncomeLot) =>
   lot.product === "Saldo" ? "Saldo em conta" : `${lot.product} ${lot.issuer}`;

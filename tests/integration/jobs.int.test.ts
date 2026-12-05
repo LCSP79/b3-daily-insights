@@ -331,6 +331,16 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     expect(d.monthly.at(-1)!.real).toBeCloseTo(d.total, 6);
     expect(d.xirr.cdi!).toBeGreaterThan(0.13);
 
+    // Account filter: each account on its own adds up to the whole.
+    const xp = (await buildDashboard(db, "2026-12-04", { account: "XP" }))!;
+    const bn = (await buildDashboard(db, "2026-12-04", { account: "Binance" }))!;
+    expect(bn.holdings.rows.every((r) => r.assetClass === "crypto")).toBe(true);
+    expect(bn.fixedIncome).toEqual([]);
+    expect(xp.total + bn.total).toBeCloseTo(d.total, 6);
+    expect(xp.contributed + bn.contributed).toBeCloseTo(d.contributed, 6);
+    expect(bn.monthly.find((x) => x.month === "2026-11")!.real).toBe(22_100); // crypto typed on 05/11
+    expect(bn.accounts).toEqual(["Binance", "XP"]);
+    expect(d.fixedIncome.every((f) => f.dayGain >= 0)).toBe(true);
     expect(await snapshotValuation(db, d)).toBe(0); // manual snapshot for 04/12 wins
     const p = await buildProjection(db, d);
     expect(p.focusPts!.find((x) => x.month === "2030-12")!.contributed).toBeCloseTo(
