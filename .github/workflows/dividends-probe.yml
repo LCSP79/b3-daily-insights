@@ -1,0 +1,25 @@
+name: Dividends probe
+
+# Spike: inspect B3 listed-company endpoints for distribution data.
+on:
+  pull_request:
+    paths:
+      - "scripts/probe-dividends.ts"
+      - ".github/workflows/dividends-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/probe-dividends.ts
