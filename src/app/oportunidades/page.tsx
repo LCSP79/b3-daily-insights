@@ -1,13 +1,14 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
-import { classLabel, formatBRL, formatDate } from "@/core/format";
+import { formatDate } from "@/core/format";
 import { DISCLAIMER } from "@/core/digest";
 import { PROVISIONAL_RULES, runScreen } from "@/core/screen";
-import { screenCandidates } from "@/server/jobs";
-import { latestQuoteDate } from "@/server/store";
+import { performanceFor, screenCandidates } from "@/server/jobs";
+import { latestQuoteDate, loadTransactions } from "@/server/store";
+import { computePositions, openPositions } from "@/core/positions";
+import { OpportunitiesTable, type OpportunityRow } from "./OpportunitiesTable";
 import { Nav } from "@/components/Nav";
 
 export const maxDuration = 60;
@@ -32,7 +33,36 @@ async function Oportunidades() {
 
   // Holdings are kept in the list here (marked), unlike the email.
   const rules = { ...PROVISIONAL_RULES, maxResults: 20 };
-  const result = runScreen(await screenCandidates(db, last), rules);
+  const candidates = await screenCandidates(db, last);
+  const result = runScreen(candidates, rules);
+  const byTicker = new Map(candidates.map((c) => [c.ticker, c]));
+  const held = new Set(
+    openPositions(computePositions(await loadTransactions(db), { asOf: last })).map(
+      (p) => p.ticker,
+    ),
+  );
+  const perf = await performanceFor(
+    db,
+    result.hits.map((h) => h.ticker),
+    last,
+  );
+  const rows: OpportunityRow[] = result.hits.map((h, i) => {
+    const c = byTicker.get(h.ticker);
+    const p = perf.get(h.ticker);
+    return {
+      ticker: h.ticker,
+      kind: h.kind,
+      close: h.close,
+      rank: i + 1,
+      held: held.has(h.ticker),
+      return3m: p?.return3m ?? null,
+      return6m: p?.return6m ?? null,
+      returnYtd: p?.returnYtd ?? null,
+      return12m: p?.return12m ?? null,
+      dividendYield12m: c?.dividendYield12m ?? null,
+      avgVolume20d: c?.avgVolume20d ?? null,
+    };
+  });
 
   return (
     <>
@@ -49,35 +79,17 @@ async function Oportunidades() {
             <li key={l}>{l}</li>
           ))}
         </ul>
-        {result.hits.length ? (
-          <div className="scroll-x">
-            <table className="num">
-              <thead>
-                <tr>
-                  <th>Ativo</th>
-                  <th>Tipo</th>
-                  <th className="n">Preço</th>
-                  <th>Por quê</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.hits.map((h) => (
-                  <tr key={h.ticker}>
-                    <td>
-                      <Link href={`/ativo/${h.ticker}`}>{h.ticker}</Link>
-                    </td>
-                    <td>{classLabel(h.kind)}</td>
-                    <td className="n">{formatBRL(h.close)}</td>
-                    <td>{h.reasons.join(" · ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {rows.length ? (
+          <OpportunitiesTable rows={rows} />
         ) : (
           <p className="muted">Nenhum ativo passou em todas as regras hoje.</p>
         )}
         <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.75rem 0 0" }}>
+          Variações com proventos reinvestidos e ajustadas por desdobramentos. &quot;No ano&quot;
+          conta desde o último pregão de {Number(last.slice(0, 4)) - 1}. Clique no título de uma
+          coluna para ordenar.
+        </p>
+        <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.25rem 0 0" }}>
           {result.skipped} ativos ficaram de fora por falta de dados (proventos ainda não carregados
           ou pouco histórico).
         </p>

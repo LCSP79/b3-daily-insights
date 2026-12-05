@@ -483,6 +483,43 @@ export async function screenCandidates(db: Db, sessionDate: string): Promise<Can
   return out;
 }
 
+export interface Performance {
+  return3m: number | null;
+  return6m: number | null;
+  returnYtd: number | null;
+  return12m: number | null;
+}
+
+/**
+ * Total return (prices adjusted for splits and proventos) over 3, 6 and 12
+ * months and year to date, for a few tickers.
+ */
+export async function performanceFor(
+  db: Db,
+  tickers: readonly string[],
+  sessionDate: string,
+): Promise<Map<string, Performance>> {
+  const out = new Map<string, Performance>();
+  if (tickers.length === 0) return out;
+  const bars = await getBars(db, addDays(sessionDate, -380), sessionDate, tickers);
+  const events = await eventsForTickers(db, tickers);
+  const yearEnd = `${Number(sessionDate.slice(0, 4)) - 1}-12-31`;
+  for (const t of tickers) {
+    const series = adjustSeries(
+      bars.filter((b) => b.ticker === t).map((b) => ({ date: b.date, close: b.close })),
+      toActions(events.get(t) ?? []),
+    );
+    const r = (from: string) => periodReturn(series, from, sessionDate);
+    out.set(t, {
+      return3m: r(addDays(sessionDate, -91)),
+      return6m: r(addDays(sessionDate, -182)),
+      returnYtd: r(yearEnd),
+      return12m: r(addDays(sessionDate, -365)),
+    });
+  }
+  return out;
+}
+
 export interface SendResult {
   status: "sent" | "already_sent" | "error";
   sessionDate: string;

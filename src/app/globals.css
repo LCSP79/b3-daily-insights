@@ -568,3 +568,22 @@ ul.insights li:last-child {
 .grid > .card {
   margin-top: 0;
 }
+
+table.sortable th button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+table.sortable th .sort-mark {
+  display: inline-block;
+  width: 0.9em;
+  font-size: 0.7em;
+  margin-left: 0.2em;
+  color: var(--muted);
+}

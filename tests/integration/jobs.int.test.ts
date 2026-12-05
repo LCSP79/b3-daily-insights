@@ -5,6 +5,7 @@ import { MongoClient, type Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildDigest,
+  performanceFor,
   refreshTickers,
   refreshNextBatch,
   importTransactionsCsv,
@@ -336,6 +337,18 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       d.contributed + 440_000 + 240_000,
       2,
     );
+  });
+
+  it("computes 3m, 6m, YTD and 12m returns for screened tickers", async () => {
+    const p = await performanceFor(db, ["BBAS3"], "2026-12-04");
+    // The fixture DB has no BBAS3 session within the year before 03/12/2026,
+    // so every window lacks a starting price: null, never a made-up 0%.
+    expect(p.get("BBAS3")).toEqual({
+      return3m: null,
+      return6m: null,
+      returnYtd: null,
+      return12m: null,
+    });
   });
 
   it("reports storage use", async () => {
