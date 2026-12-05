@@ -292,10 +292,15 @@ export async function buildDashboard(
     .filter((l) => l.product === "Saldo" && l.lastValueDate)
     .map((l) => l.lastValueDate!);
   const cashAsOf = cashDates.length ? cashDates.sort()[0]! : session;
-  const [holdingsView, allFlows, cdi, valuations, audDoc] = await Promise.all([
-    buildHoldings(db, session, { account, cashAsOf }),
+  const cdi = await getCdi(db, HISTORY_START);
+  const otherAssetsValue = valueFixedIncome(
+    allLots.filter((l) => inAccount(l.account)),
+    session,
+    cdi,
+  ).reduce((sum, v) => sum + v.value, 0);
+  const [holdingsView, allFlows, valuations, audDoc] = await Promise.all([
+    buildHoldings(db, session, { account, cashAsOf, otherAssetsValue }),
     loadCashFlows(db),
-    getCdi(db, HISTORY_START),
     loadValuations(db),
     latestAud(db, session),
   ]);

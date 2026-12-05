@@ -19,6 +19,8 @@ import { parseDaily, parseYear, type DownloadOptions } from "./b3";
 import { fetchSupplement, type IssuerKind } from "./b3-events";
 import { ingestCrypto } from "./crypto";
 import {
+  getCdi,
+  loadFixedIncome,
   ensureSchema,
   finishRun,
   getBars,
@@ -40,6 +42,7 @@ import {
   type AssetDoc,
 } from "./store";
 import { sendEmail, type SendEmail } from "./email";
+import { valueFixedIncome } from "@/core/fixed-income";
 import { dipScreenForDigest } from "./opportunities";
 
 /* ------------------------------------------------------------------ */
@@ -320,7 +323,12 @@ export function toActions(events: readonly CorporateEvent[]): CorporateAction[] 
 
 /** Build the three-section digest for a session from what is in the database. */
 export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> {
-  const { position, insights } = await buildHoldings(db, sessionDate);
+  const lots = await loadFixedIncome(db);
+  const otherAssetsValue = valueFixedIncome(lots, sessionDate, await getCdi(db)).reduce(
+    (sum, v) => sum + v.value,
+    0,
+  );
+  const { position, insights } = await buildHoldings(db, sessionDate, { otherAssetsValue });
   // The owner's buy-the-dip rules (approved 06/12/2026); see src/core/dip.ts.
   const screen = await dipScreenForDigest(db, sessionDate);
   return { sessionDate, position, insights, screen };
@@ -359,6 +367,8 @@ export async function buildHoldings(
      * so they count as receivable. Defaults to the session.
      */
     cashAsOf?: string;
+    /** Fixed income + cash of the same scope, so concentration uses the whole portfolio. */
+    otherAssetsValue?: number;
   } = {},
 ) {
   const stored = await loadTransactions(db);
@@ -462,7 +472,14 @@ export async function buildHoldings(
       }),
   );
 
-  const insights = generateInsights(position, { range52w, upcomingDistributions });
+  const insights = generateInsights(position, {
+    range52w,
+    upcomingDistributions,
+    portfolioTotal:
+      opts.otherAssetsValue !== undefined
+        ? position.total.marketValue + opts.otherAssetsValue
+        : undefined,
+  });
   return {
     position,
     insights,
