@@ -322,6 +322,9 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     expect(d.total).toBeCloseTo(d.holdings.total.marketValue + d.fixedIncomeTotal + d.cash, 6);
     expect(d.reserve!.months).toBeGreaterThan(0);
     expect(d.allocation.reduce((s, a) => s + a.weight, 0)).toBeCloseTo(1, 9);
+    expect(d.byAccount.map((a) => a.account).sort()).toEqual(["Binance", "XP"]);
+    expect(d.byAccount.reduce((s, a) => s + a.value, 0)).toBeCloseTo(d.total, 6);
+    expect(d.byAccount.reduce((s, a) => s + a.contributed, 0)).toBeCloseTo(d.contributed, 6);
     const m = d.monthly.find((x) => x.month === "2026-11")!;
     expect(m.real).toBe(259_854); // last manual snapshot in November
     expect(d.monthly.at(-1)!.real).toBeCloseTo(d.total, 6);

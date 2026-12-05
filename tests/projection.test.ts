@@ -65,3 +65,34 @@ describe("AUD reserve", () => {
     expect(audPerBrl(3.6949, 3.6964)).toBeCloseTo(0.2706, 4);
   });
 });
+
+describe("per-account summary", () => {
+  it("adds variable income, fixed income, cash and flows per broker", async () => {
+    const { summarizeAccounts } = await import("@/server/portfolio");
+    const s = summarizeAccounts(
+      [
+        { account: "XP", marketValue: 100 },
+        { account: "Binance", marketValue: 50 },
+      ],
+      [
+        { lot: { account: "XP", product: "LCA" }, value: 300 },
+        { lot: { account: "XP", product: "Saldo" }, value: 50 },
+      ],
+      [
+        { account: "XP", amount: 400 },
+        { account: "Binance", amount: 80 },
+        { account: "Binance", amount: -10 },
+      ],
+    );
+    expect(s.map((a) => a.account)).toEqual(["XP", "Binance"]);
+    expect(s[0]).toMatchObject({
+      value: 450,
+      fixedIncome: 300,
+      cash: 50,
+      contributed: 400,
+      gain: 50,
+    });
+    expect(s[1]).toMatchObject({ value: 50, contributed: 70, gain: -20 });
+    expect(s[0]!.weight + s[1]!.weight).toBeCloseTo(1, 9);
+  });
+});

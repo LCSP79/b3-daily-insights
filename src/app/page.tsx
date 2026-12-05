@@ -193,6 +193,55 @@ async function Painel() {
         </section>
 
         <section className="card">
+          <h2>Por corretora</h2>
+          <div className="scroll-x">
+            <table className="num">
+              <thead>
+                <tr>
+                  <th>Corretora</th>
+                  <th className="n">Valor</th>
+                  <th className="n">Aportado</th>
+                  <th className="n">Resultado</th>
+                  <th className="n">Peso</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.byAccount.map((a) => (
+                  <tr key={a.account}>
+                    <td>
+                      {a.account}
+                      <div className="muted" style={{ fontSize: "0.75rem" }}>
+                        {[
+                          a.marketValue ? `renda variável ${formatBRL(a.marketValue)}` : null,
+                          a.fixedIncome ? `renda fixa ${formatBRL(a.fixedIncome)}` : null,
+                          a.cash ? `saldo ${formatBRL(a.cash)}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </td>
+                    <td className="n">{formatBRL(a.value)}</td>
+                    <td className="n">{formatBRL(a.contributed)}</td>
+                    <td className={`n ${sign(a.gain)}`}>
+                      {formatSignedBRL(a.gain)}
+                      {a.contributed > 0 ? (
+                        <div style={{ fontSize: "0.75rem" }}>
+                          {formatSignedPct(a.gain / a.contributed)}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="n">{formatPct(a.weight)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
+            Aportado = aportes menos retiradas de cada conta.
+          </p>
+        </section>
+
+        <section className="card">
           <h2>Insights do dia</h2>
           {d.insights.length ? (
             <ul className="insights">

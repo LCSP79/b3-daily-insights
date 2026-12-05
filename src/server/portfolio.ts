@@ -172,6 +172,58 @@ export interface MonthPoint {
   real: number | null;
 }
 
+export interface AccountSummary {
+  account: string;
+  value: number;
+  /** Variable income (B3 + crypto) at market. */
+  marketValue: number;
+  fixedIncome: number;
+  cash: number;
+  contributed: number;
+  gain: number;
+  weight: number;
+}
+
+/** Totals per broker account. Accounts with neither value nor flows are left out. */
+export function summarizeAccounts(
+  rows: readonly { account: string; marketValue: number }[],
+  fixedIncome: readonly { lot: { account: string; product: string }; value: number }[],
+  flows: readonly { account: string; amount: number }[],
+): AccountSummary[] {
+  const map = new Map<string, AccountSummary>();
+  const get = (account: string) => {
+    let a = map.get(account);
+    if (!a) {
+      a = {
+        account,
+        value: 0,
+        marketValue: 0,
+        fixedIncome: 0,
+        cash: 0,
+        contributed: 0,
+        gain: 0,
+        weight: 0,
+      };
+      map.set(account, a);
+    }
+    return a;
+  };
+  for (const r of rows) get(r.account).marketValue += r.marketValue;
+  for (const f of fixedIncome) {
+    if (f.lot.product === "Saldo") get(f.lot.account).cash += f.value;
+    else get(f.lot.account).fixedIncome += f.value;
+  }
+  for (const f of flows) get(f.account).contributed += f.amount;
+  const list = [...map.values()];
+  const total = list.reduce((s, a) => s + a.marketValue + a.fixedIncome + a.cash, 0);
+  for (const a of list) {
+    a.value = a.marketValue + a.fixedIncome + a.cash;
+    a.gain = a.value - a.contributed;
+    a.weight = total > 0 ? a.value / total : 0;
+  }
+  return list.filter((a) => a.value !== 0 || a.contributed !== 0).sort((x, y) => y.value - x.value);
+}
+
 export interface Dashboard {
   sessionDate: string;
   holdings: DailyPosition;
@@ -189,6 +241,8 @@ export interface Dashboard {
   xirr: { portfolio: number | null; cdi: number | null };
   reserve: { months: number; totalAud: number; audPerBrl: number; date: string } | null;
   allocation: { key: AllocationKey; label: string; value: number; weight: number }[];
+  /** Value, net contributions and result per broker account. */
+  byAccount: AccountSummary[];
   monthly: MonthPoint[];
   notes: string[];
 }
@@ -301,6 +355,14 @@ export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dash
     };
   });
 
+  const byAccount = summarizeAccounts(
+    holdings.rows,
+    fi,
+    flowDocs
+      .filter((f) => f.date <= session)
+      .map((f) => ({ account: f.account, amount: f.type === "retirada" ? -f.amount : f.amount })),
+  );
+
   const upcoming = holdingsView.upcomingDistributions
     .filter((u) => u.exDate <= addDays(session, 45))
     .sort((a, b) => a.exDate.localeCompare(b.exDate));
@@ -321,6 +383,7 @@ export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dash
     xirr: { portfolio: xirrPortfolio, cdi: xirrCdi },
     reserve,
     allocation,
+    byAccount,
     monthly,
     notes,
   };
