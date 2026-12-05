@@ -142,9 +142,6 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
   });
 
   it("fetches proventos for holdings and in rotating batches", async () => {
-    await db
-      .collection<{ _id: string; isin: string }>("assets")
-      .updateOne({ _id: "TRXF11" }, { $set: { isin: "BRTRXFCTF003" } });
     const held = await refreshTickers(db, ["TRXF11", "BBAS3", "GOLD11"], {
       fetchImpl: fakeEvents,
       delayMs: 0,

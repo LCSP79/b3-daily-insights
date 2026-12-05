@@ -272,6 +272,12 @@ export const SEED_PRICES_D2: Record<string, number> = {
   GOLD11: 22.61,
 };
 
+/** Distinct 12-character ISIN per ticker; TRXF11 uses its real one. */
+export function fixtureIsin(ticker: string): string {
+  if (ticker === "TRXF11") return "BRTRXFCTF003";
+  return `BR${ticker.slice(0, 4)}T${ticker.slice(4)}`.padEnd(12, "0").slice(0, 12);
+}
+
 /** A COTAHIST file (header, quotes, trailer) for one or more days of closes. */
 export function cotahistFile(days: { date: string; prices: Record<string, number> }[]): string {
   const rows = days.flatMap(({ date, prices }) =>
@@ -289,6 +295,7 @@ export function cotahistFile(days: { date: string; prices: Record<string, number
         trades: 100,
         qty: 10_000,
         volume: close * 10_000,
+        isin: fixtureIsin(ticker),
       }),
     ),
   );
