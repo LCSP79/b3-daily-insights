@@ -147,6 +147,24 @@ describe("corporate events", () => {
     expect(p!.avgCost).toBeCloseTo(21, 10);
   });
 
+  it("bonus by ratio applies to whatever is held that day", () => {
+    const [p] = computePositions([
+      buy("AAAA3", "2026-01-02", 200, 21),
+      {
+        ...base,
+        ticker: "AAAA3",
+        tradeDate: "2026-04-01",
+        type: "bonus",
+        quantity: 0,
+        unitPrice: 0,
+        ratio: 1.05,
+      },
+    ]);
+    expect(p!.quantity).toBeCloseTo(210, 10);
+    expect(p!.costBasis).toBeCloseTo(4200, 10);
+    expect(p!.avgCost).toBeCloseTo(20, 10);
+  });
+
   it("opening balance seeds a position without history", () => {
     const [p] = computePositions([
       {

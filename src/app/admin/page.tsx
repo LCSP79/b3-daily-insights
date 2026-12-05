@@ -5,8 +5,21 @@ import { getSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { sessionToReport } from "@/core/calendar";
 import { formatDate } from "@/core/format";
-import { displayStatus, recentRuns, storageStats, type RunStatus } from "@/server/store";
-import { DigestForms, ImportSeedForm, IngestDayForm, IngestYearForm } from "./forms";
+import {
+  displayStatus,
+  issuerCoverage,
+  recentRuns,
+  storageStats,
+  type RunStatus,
+} from "@/server/store";
+import { addDays } from "@/core/calendar";
+import {
+  DigestForms,
+  ImportSeedForm,
+  IngestDayForm,
+  IngestYearForm,
+  RefreshEventsForm,
+} from "./forms";
 
 /** Server actions on this page download B3 files and can take a while. */
 export const maxDuration = 300;
@@ -42,8 +55,12 @@ async function AdminContent() {
   if (!session?.user) redirect("/entrar");
 
   const db = await getDb();
-  const [stats, runs] = await Promise.all([storageStats(db), recentRuns(db, 8)]);
   const session0 = sessionToReport(new Date());
+  const [stats, runs, coverage] = await Promise.all([
+    storageStats(db),
+    recentRuns(db, 8),
+    issuerCoverage(db, addDays(session0, -30)),
+  ]);
   const usedPct = Math.round((stats.totalMB / FREE_TIER_MB) * 100);
 
   return (
@@ -86,7 +103,18 @@ async function AdminContent() {
       </section>
 
       <section className="card">
-        <h2>3. E-mail diário</h2>
+        <h2>3. Proventos e desdobramentos</h2>
+        <p className="muted">
+          Dados da própria B3 (dividendos, JCP, rendimentos de FIIs, desdobramentos, grupamentos e
+          bonificações). Carregados: <strong>{coverage.fetched}</strong> de {coverage.total}{" "}
+          emissores ativos. Cada clique atualiza a sua carteira e mais um lote de até 150 emissores
+          (cerca de 1 a 2 minutos). O envio diário também carrega um lote.
+        </p>
+        <RefreshEventsForm />
+      </section>
+
+      <section className="card">
+        <h2>4. E-mail diário</h2>
         <DigestForms defaultDate={session0} />
       </section>
 

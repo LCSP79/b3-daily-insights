@@ -30,7 +30,11 @@ export interface Transaction {
   /** Price per unit for buy/sell/opening; declared cost per bonus share. */
   unitPrice: number;
   fees: number;
-  /** Split ratio: new units per old unit (2 = 1:2 split; 0.1 = 10:1 reverse). */
+  /**
+   * Split ratio: new units per old unit (2 = 1:2 split; 0.1 = 10:1 reverse).
+   * For bonus shares with quantity 0: units after per unit before (1.05 = 5%),
+   * applied to whatever is held that day.
+   */
   ratio?: number;
   note?: string;
 }
@@ -177,8 +181,10 @@ export function computePositions(
         break;
       }
       case "bonus": {
-        p.quantity += tx.quantity;
-        p.costBasis += tx.quantity * tx.unitPrice;
+        // Either an explicit quantity, or a ratio applied to the holding.
+        const added = tx.quantity > 0 ? tx.quantity : p.quantity * ((tx.ratio ?? 1) - 1);
+        p.quantity += added;
+        p.costBasis += added * tx.unitPrice;
         break;
       }
     }
@@ -198,6 +204,12 @@ function validate(tx: Transaction) {
     if (tx.type === "reverse_split" && tx.ratio > 1) {
       throw new PositionError("reverse split ratio must be ≤ 1", tx);
     }
+    return;
+  }
+  if (tx.type === "bonus" && tx.quantity === 0) {
+    if (!tx.ratio || tx.ratio < 1)
+      throw new PositionError("bonus needs a quantity or a ratio ≥ 1", tx);
+    if (tx.unitPrice < 0) throw new PositionError("negative price", tx);
     return;
   }
   if (!(tx.quantity > 0)) throw new PositionError("quantity must be positive", tx);

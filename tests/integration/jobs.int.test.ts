@@ -5,13 +5,15 @@ import { MongoClient, type Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildDigest,
+  refreshTickers,
+  refreshNextBatch,
   importTransactionsCsv,
   ingestDay,
   ingestYear,
   runDaily,
   sendDigest,
 } from "@/server/jobs";
-import { displayStatus, recentRuns, storageStats } from "@/server/store";
+import { displayStatus, issuerCoverage, recentRuns, storageStats } from "@/server/store";
 import type { SendEmail } from "@/server/email";
 import { renderDigestText } from "@/core/digest";
 import { cotahistFile, SEED_PRICES_D1, SEED_PRICES_D2 } from "../fixtures/cotahist";
@@ -43,6 +45,44 @@ const b3 = fakeB3({
     { date: "20250103", prices: { BBAS3: 27.5, PETR4: 36.5 } },
   ]),
 });
+
+/** Fake B3 company/fund pages: TRXF pays R$ 0,93 monthly; everyone else has nothing. */
+const fakeEvents: typeof fetch = async (input) => {
+  const url = String(input);
+  const params = JSON.parse(Buffer.from(url.split("/").pop()!, "base64").toString());
+  const code = params.identifierFund ?? params.issuingCompany;
+  if (code === "TRXF") {
+    const body = {
+      code: "TRXF",
+      cashDividends: [
+        {
+          isinCode: "BRTRXFCTF003",
+          rate: "0,93000000000",
+          label: "RENDIMENTO",
+          lastDatePrior: "30/11/2026",
+          paymentDate: "14/12/2026",
+        },
+        {
+          isinCode: "BRTRXFCTF003",
+          rate: "0,93000000000",
+          label: "RENDIMENTO",
+          lastDatePrior: "30/10/2026",
+          paymentDate: "16/11/2026",
+        },
+        {
+          isinCode: "BRTRXFCTF003",
+          rate: "0,90000000000",
+          label: "RENDIMENTO",
+          lastDatePrior: "07/12/2026",
+          paymentDate: "15/12/2026",
+        },
+      ],
+      stockDividends: [],
+    };
+    return new Response(JSON.stringify(JSON.stringify(body)), { status: 200 });
+  }
+  return new Response('""', { status: 200 });
+};
 
 const sent: { to: string; subject: string; text: string }[] = [];
 const fakeSend: SendEmail = async (msg) => {
@@ -101,6 +141,25 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     expect(again).toMatchObject({ inserted: 0, existing: 33 });
   });
 
+  it("fetches proventos for holdings and in rotating batches", async () => {
+    await db
+      .collection<{ _id: string; isin: string }>("assets")
+      .updateOne({ _id: "TRXF11" }, { $set: { isin: "BRTRXFCTF003" } });
+    const held = await refreshTickers(db, ["TRXF11", "BBAS3", "GOLD11"], {
+      fetchImpl: fakeEvents,
+      delayMs: 0,
+    });
+    // GOLD11 is an ETF and is skipped; BBAS has no events in the fake.
+    expect(held).toMatchObject({ ok: 1, empty: 1, events: 3 });
+    const batch = await refreshNextBatch(db, new Date("2026-12-05T00:00:00Z"), 5, {
+      fetchImpl: fakeEvents,
+      delayMs: 0,
+    });
+    expect(batch.batch).toBe(5);
+    const cov = await issuerCoverage(db, "2026-11-05");
+    expect(cov.fetched).toBeGreaterThanOrEqual(7);
+  });
+
   it("builds the digest from the database", async () => {
     await ingestDay(db, "2026-12-04", { download: { fetchImpl: b3 } });
     const digest = await buildDigest(db, "2026-12-04");
@@ -109,8 +168,15 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     const bbas3 = digest.position.rows.find((r) => r.ticker === "BBAS3")!;
     expect(bbas3.close).toBe(16.35);
     expect(bbas3.dayChangePct).toBeCloseTo(16.35 / 16 - 1, 10);
+    // TRXF11: 40 units held on the 30/11 data-com (bought 10–13/11); the 30/10 one predates the buys.
+    const trxf = digest.position.rows.find((r) => r.ticker === "TRXF11")!;
+    expect(trxf.incomeReceived).toBeCloseTo(37.2, 10);
+    expect(
+      digest.insights.some((i) => i.rule === "upcoming-ex-date" && i.ticker === "TRXF11"),
+    ).toBe(true);
     const text = renderDigestText(digest);
     expect(text).toContain("POSIÇÃO DO DIA — pregão de 04/12/2026");
+    expect(text).toContain("Rendimento de TRXF11: R$ 0,90 por cota/ação, data-com 07/12/2026");
     expect(text).toContain("RENT3 subiu 6,1% no dia");
   });
 

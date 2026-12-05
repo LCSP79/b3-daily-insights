@@ -7,6 +7,7 @@ import {
   ingestDayAction,
   ingestYearAction,
   previewDigestAction,
+  refreshEventsAction,
   sendDigestAction,
   type ActionState,
 } from "./actions";
@@ -101,5 +102,17 @@ export function DigestForms({ defaultDate }: { defaultDate: string }) {
         <Result state={sent} pending={sending} />
       </form>
     </>
+  );
+}
+
+export function RefreshEventsForm() {
+  const [state, action, pending] = useActionState(refreshEventsAction, null);
+  return (
+    <form action={action}>
+      <button type="submit" disabled={pending}>
+        Atualizar proventos (carteira + próximo lote)
+      </button>
+      <Result state={state} pending={pending} />
+    </form>
   );
 }

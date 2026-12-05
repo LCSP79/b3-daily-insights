@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { AnyBulkWriteOperation, Db } from "mongodb";
 import type { CotahistQuote } from "@/core/cotahist";
 import type { Transaction } from "@/core/positions";
+import type { CorporateEvent } from "@/core/corporate-events";
 
 /**
  * MongoDB layer. Atlas free tier: 512 MB including indexes and about 100
@@ -15,6 +16,8 @@ export const COLLECTIONS = {
   transactions: "transactions",
   ingestRuns: "ingest_runs",
   digests: "digests",
+  events: "corporate_events",
+  issuers: "issuers",
 } as const;
 
 /** One session's prices for one ticker. Prices are raw (unadjusted). */
@@ -66,6 +69,18 @@ export interface IngestRunDoc {
   finishedAt?: Date;
 }
 
+export type EventDoc = CorporateEvent & { _id: string; fetchedAt: Date };
+
+/** One B3 issuer (first 4 letters of a ticker) and when its events were fetched. */
+export interface IssuerDoc {
+  _id: string; // "BBAS"
+  kind: "company" | "fund";
+  lastFetched?: Date;
+  lastStatus?: "ok" | "empty" | "error";
+  lastMessage?: string;
+  events?: number;
+}
+
 export interface DigestDoc {
   _id: string; // session date
   subject: string;
@@ -113,6 +128,8 @@ export async function ensureSchema(db: Db): Promise<void> {
   await db.collection(COLLECTIONS.quotes).createIndex({ ticker: 1, date: 1 });
   await db.collection(COLLECTIONS.transactions).createIndex({ ticker: 1, tradeDate: 1 });
   await db.collection(COLLECTIONS.ingestRuns).createIndex({ startedAt: -1 });
+  await db.collection(COLLECTIONS.events).createIndex({ isin: 1, dataCom: 1 });
+  await db.collection(COLLECTIONS.issuers).createIndex({ lastFetched: 1 });
 }
 
 /** Replace all quotes for the given trading dates (idempotent re-ingest). */
@@ -344,4 +361,129 @@ export async function storageStats(db: Db): Promise<StorageStats> {
     assets,
     transactions,
   };
+}
+
+/* Corporate events ------------------------------------------------------ */
+
+export function eventKey(e: CorporateEvent): string {
+  const value =
+    e.kind === "cash"
+      ? `${e.amount}|${e.label}|${e.paymentDate ?? ""}|${e.relatedTo ?? ""}`
+      : `${e.ratio}|${e.label}`;
+  return createHash("sha256")
+    .update(`${e.isin}|${e.kind}|${e.dataCom}|${value}`)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+/** Replace an issuer's events with a fresh fetch (B3's list is the source of truth). */
+export async function saveIssuerEvents(
+  db: Db,
+  code: string,
+  kind: "company" | "fund",
+  result: {
+    status: "ok" | "empty" | "error";
+    events?: readonly CorporateEvent[];
+    message?: string;
+  },
+): Promise<void> {
+  const now = new Date();
+  if (result.status === "ok" && result.events) {
+    const isins = [...new Set(result.events.map((e) => e.isin))];
+    const coll = db.collection<EventDoc>(COLLECTIONS.events);
+    if (isins.length) await coll.deleteMany({ isin: { $in: isins } });
+    const docs = result.events.map((e) => ({
+      ...e,
+      _id: eventKey(e),
+      fetchedAt: now,
+    })) as EventDoc[];
+    // Same event listed twice by B3 → one document.
+    const unique = [...new Map(docs.map((d) => [d._id, d])).values()];
+    if (unique.length) await coll.insertMany(unique, { ordered: false });
+  }
+  await db.collection<IssuerDoc>(COLLECTIONS.issuers).updateOne(
+    { _id: code },
+    {
+      $set: {
+        kind,
+        lastFetched: now,
+        lastStatus: result.status,
+        lastMessage: result.message ?? "",
+        events: result.events?.length ?? 0,
+      },
+    },
+    { upsert: true },
+  );
+}
+
+/** Events for a set of ISINs → Map<isin, events sorted by data-com>. */
+export async function getEventsByIsin(
+  db: Db,
+  isins: readonly string[],
+): Promise<Map<string, CorporateEvent[]>> {
+  const out = new Map<string, CorporateEvent[]>();
+  if (isins.length === 0) return out;
+  const docs = await db
+    .collection<EventDoc>(COLLECTIONS.events)
+    .find({ isin: { $in: [...isins] } }, { projection: { _id: 0, fetchedAt: 0 } })
+    .sort({ dataCom: 1 })
+    .toArray();
+  for (const d of docs) {
+    const list = out.get(d.isin) ?? [];
+    list.push(d as unknown as CorporateEvent);
+    out.set(d.isin, list);
+  }
+  return out;
+}
+
+/** Ticker → ISIN (from COTAHIST) for the given tickers, or all when omitted. */
+export async function getIsins(db: Db, tickers?: readonly string[]): Promise<Map<string, string>> {
+  const filter = tickers ? { _id: { $in: [...tickers] } } : {};
+  const docs = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find(filter, { projection: { isin: 1 } })
+    .toArray();
+  return new Map(docs.filter((d) => d.isin).map((d) => [d._id, d.isin]));
+}
+
+/** Issuer codes whose events have been fetched successfully at least once. */
+export async function fetchedIssuers(db: Db): Promise<Set<string>> {
+  const docs = await db
+    .collection<IssuerDoc>(COLLECTIONS.issuers)
+    .find({ lastStatus: { $in: ["ok", "empty"] } }, { projection: { _id: 1 } })
+    .toArray();
+  return new Set(docs.map((d) => d._id));
+}
+
+/**
+ * Next issuers to refresh: active assets (seen in the last 30 days) of the
+ * screened kinds, never-fetched first, then least recently fetched.
+ */
+export async function issuersToRefresh(db: Db, sinceIso: string, limit: number) {
+  const assets = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find(
+      { kind: { $in: ["stock", "unit", "fii"] }, lastSeen: { $gte: sinceIso } },
+      { projection: { kind: 1 } },
+    )
+    .toArray();
+  const wanted = new Map<string, "company" | "fund">();
+  for (const a of assets) wanted.set(a._id.slice(0, 4), a.kind === "fii" ? "fund" : "company");
+  const known = new Map(
+    (await db.collection<IssuerDoc>(COLLECTIONS.issuers).find({}).toArray()).map((i) => [i._id, i]),
+  );
+  return [...wanted]
+    .map(([code, kind]) => ({ code, kind, last: known.get(code)?.lastFetched?.getTime() ?? 0 }))
+    .sort((a, b) => a.last - b.last || a.code.localeCompare(b.code))
+    .slice(0, limit)
+    .map(({ code, kind }) => ({ code, kind }));
+}
+
+export async function issuerCoverage(
+  db: Db,
+  sinceIso: string,
+): Promise<{ fetched: number; total: number }> {
+  const all = await issuersToRefresh(db, sinceIso, 100_000);
+  const done = await fetchedIssuers(db);
+  return { fetched: all.filter((i) => done.has(i.code)).length, total: all.length };
 }

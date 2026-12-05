@@ -18,7 +18,6 @@ const candidates: Candidate[] = [
     return3m: -0.22,
     dividendYield12m: 0.09,
     avgVolume20d: 80e6,
-    yearsPaying: 5,
   },
   {
     ticker: "HAPV3",
@@ -27,7 +26,6 @@ const candidates: Candidate[] = [
     return3m: -0.3,
     dividendYield12m: 0,
     avgVolume20d: 200e6,
-    yearsPaying: 1,
   },
   {
     ticker: "TINY3",
@@ -36,7 +34,6 @@ const candidates: Candidate[] = [
     return3m: -0.4,
     dividendYield12m: 0.12,
     avgVolume20d: 1e6,
-    yearsPaying: 5,
   },
   {
     ticker: "GGRC11",
@@ -45,7 +42,6 @@ const candidates: Candidate[] = [
     return3m: -0.16,
     dividendYield12m: 0.13,
     avgVolume20d: 6e6,
-    yearsPaying: 5,
   },
   {
     ticker: "BBAS3",
@@ -54,10 +50,9 @@ const candidates: Candidate[] = [
     return3m: -0.2,
     dividendYield12m: 0.1,
     avgVolume20d: 600e6,
-    yearsPaying: 5,
   },
   { ticker: "NODATA3", kind: "stock", close: 5 },
-  { ticker: "BOVA11", kind: "etf", close: 120, return3m: -0.2, avgVolume20d: 1e9, yearsPaying: 0 },
+  { ticker: "BOVA11", kind: "etf", close: 120, return3m: -0.2, avgVolume20d: 1e9 },
 ];
 
 describe("runScreen (regras provisórias)", () => {

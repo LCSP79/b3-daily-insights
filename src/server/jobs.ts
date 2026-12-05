@@ -7,14 +7,16 @@ import {
   sessionToReport,
   tradingDaysBetween,
 } from "@/core/calendar";
-import { adjustSeries, rangeOver } from "@/core/adjust";
-import { computePositions, openPositions } from "@/core/positions";
+import { adjustSeries, periodReturn, rangeOver, type CorporateAction } from "@/core/adjust";
+import { cashBetween, issuerCode, type CorporateEvent } from "@/core/corporate-events";
+import { computePositions, openPositions, type Transaction } from "@/core/positions";
 import { parseTransactionsCsv } from "@/core/seed";
 import { buildDailyPosition, type Quote } from "@/core/report";
 import { generateInsights } from "@/core/insights";
 import { PROVISIONAL_RULES, runScreen, type Candidate } from "@/core/screen";
 import { digestSubject, renderDigestText, type Digest } from "@/core/digest";
 import { parseDaily, parseYear, type DownloadOptions } from "./b3";
+import { fetchSupplement, type IssuerKind } from "./b3-events";
 import {
   ensureSchema,
   finishRun,
@@ -29,6 +31,11 @@ import {
   upsertAssets,
   upsertTransactions,
   COLLECTIONS,
+  fetchedIssuers,
+  getEventsByIsin,
+  getIsins,
+  issuersToRefresh,
+  saveIssuerEvents,
   type AssetDoc,
 } from "./store";
 import { sendEmail, type SendEmail } from "./email";
@@ -170,13 +177,152 @@ export async function importTransactionsCsv(db: Db, csv: string, source: string)
 
 const SCREEN_KINDS: readonly AssetKind[] = ["stock", "unit", "fii"];
 
-/**
- * Build the three-section digest for a session from what is in the database.
- * Distributions are not loaded yet (source chosen later in Phase 2), so
- * returns are price-only and the buy screen reports missing data honestly.
- */
+/* ------------------------------------------------------------------ */
+/* Corporate events (proventos, splits)                                */
+/* ------------------------------------------------------------------ */
+
+export interface RefreshSummary {
+  ok: number;
+  empty: number;
+  errors: { code: string; message: string }[];
+  events: number;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Fetch issuers one at a time, with a pause between requests. */
+export async function refreshIssuers(
+  db: Db,
+  issuers: readonly { code: string; kind: IssuerKind }[],
+  opts: { fetchImpl?: typeof fetch; delayMs?: number; deadline?: number } = {},
+): Promise<RefreshSummary> {
+  await ensureSchema(db);
+  const summary: RefreshSummary = { ok: 0, empty: 0, errors: [], events: 0 };
+  for (const [i, { code, kind }] of issuers.entries()) {
+    if (opts.deadline && Date.now() > opts.deadline) break;
+    if (i > 0) await sleep(opts.delayMs ?? 400);
+    const r = await fetchSupplement(code, kind, { fetchImpl: opts.fetchImpl });
+    if (r.status === "ok") {
+      await saveIssuerEvents(db, code, kind, { status: "ok", events: r.events });
+      summary.ok++;
+      summary.events += r.events.length;
+    } else if (r.status === "empty") {
+      await saveIssuerEvents(db, code, kind, { status: "empty", events: [] });
+      summary.empty++;
+    } else {
+      await saveIssuerEvents(db, code, kind, { status: "error", message: r.message });
+      summary.errors.push({ code, message: r.message });
+    }
+  }
+  return summary;
+}
+
+/** Refresh the issuers of the given tickers (e.g. current holdings). */
+export async function refreshTickers(
+  db: Db,
+  tickers: readonly string[],
+  opts: { fetchImpl?: typeof fetch; delayMs?: number; deadline?: number } = {},
+): Promise<RefreshSummary> {
+  const kinds = new Map(
+    (
+      await db
+        .collection<AssetDoc>(COLLECTIONS.assets)
+        .find({ _id: { $in: [...tickers] } }, { projection: { kind: 1 } })
+        .toArray()
+    ).map((a) => [a._id, a.kind]),
+  );
+  const issuers = new Map<string, IssuerKind>();
+  for (const t of tickers) {
+    const kind = kinds.get(t);
+    if (kind === "etf") continue; // ETFs rarely distribute; skip
+    issuers.set(issuerCode(t), kind === "fii" ? "fund" : "company");
+  }
+  return refreshIssuers(
+    db,
+    [...issuers].map(([code, kind]) => ({ code, kind })),
+    opts,
+  );
+}
+
+/** Refresh the next batch of issuers in rotation (never fetched first). */
+export async function refreshNextBatch(
+  db: Db,
+  now: Date,
+  limit: number,
+  opts: { fetchImpl?: typeof fetch; delayMs?: number; deadline?: number } = {},
+): Promise<RefreshSummary & { batch: number }> {
+  const since = addDays(now.toISOString().slice(0, 10), -30);
+  const batch = await issuersToRefresh(db, since, limit);
+  return { ...(await refreshIssuers(db, batch, opts)), batch: batch.length };
+}
+
+/** Per-ticker events (via ISIN). */
+async function eventsForTickers(db: Db, tickers: readonly string[]) {
+  const isins = await getIsins(db, tickers);
+  const byIsin = await getEventsByIsin(db, [...new Set(isins.values())]);
+  const out = new Map<string, CorporateEvent[]>();
+  for (const t of tickers) {
+    const isin = isins.get(t);
+    out.set(t, (isin && byIsin.get(isin)) || []);
+  }
+  return out;
+}
+
+/** Splits, reverse splits and bonus shares as position-engine transactions. */
+export function shareEventsAsTransactions(
+  events: ReadonlyMap<string, readonly CorporateEvent[]>,
+  transactions: readonly Transaction[],
+  upTo: string,
+): Transaction[] {
+  const firstTrade = new Map<string, { date: string; account: string; assetClass: string }>();
+  for (const t of transactions) {
+    const cur = firstTrade.get(t.ticker);
+    if (!cur || t.tradeDate < cur.date) {
+      firstTrade.set(t.ticker, { date: t.tradeDate, account: t.account, assetClass: t.assetClass });
+    }
+  }
+  const out: Transaction[] = [];
+  for (const [ticker, list] of events) {
+    const first = firstTrade.get(ticker);
+    if (!first) continue;
+    for (const e of list) {
+      if (e.kind === "cash" || e.exDate <= first.date || e.exDate > upTo) continue;
+      out.push({
+        account: first.account,
+        ticker,
+        assetClass: first.assetClass,
+        tradeDate: e.exDate,
+        type: e.kind,
+        quantity: 0,
+        unitPrice: 0, // bonus cost basis is not in B3's data; treated as zero
+        fees: 0,
+        ratio: e.ratio,
+        note: `B3: ${e.label}`,
+      });
+    }
+  }
+  return out;
+}
+
+function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
+  return events.map((e) =>
+    e.kind === "cash"
+      ? { exDate: e.exDate, kind: "cash" as const, amountPerUnit: e.amount }
+      : { exDate: e.exDate, kind: "split" as const, ratio: e.ratio },
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Digest                                                              */
+/* ------------------------------------------------------------------ */
+
+/** Build the three-section digest for a session from what is in the database. */
 export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> {
-  const transactions = await loadTransactions(db);
+  const stored = await loadTransactions(db);
+  const tickers = [...new Set(stored.map((t) => t.ticker))];
+  const events = await eventsForTickers(db, tickers);
+  const transactions = [...stored, ...shareEventsAsTransactions(events, stored, sessionDate)];
+
   const positions = openPositions(computePositions(transactions, { asOf: sessionDate }));
   const held = positions.map((p) => p.ticker);
   const prevDate = previousTradingDay(sessionDate);
@@ -200,21 +346,58 @@ export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> 
     }
   }
 
-  const position = buildDailyPosition({ sessionDate, positions, quotes });
+  // Income received: units held at each data-com × value per unit (gross).
+  const incomeReceived = new Map<string, number>();
+  for (const p of positions) {
+    let total = 0;
+    for (const e of events.get(p.ticker) ?? []) {
+      if (
+        e.kind !== "cash" ||
+        !p.firstBuyDate ||
+        e.dataCom < p.firstBuyDate ||
+        e.dataCom > sessionDate
+      )
+        continue;
+      const atDataCom = computePositions(transactions, { asOf: e.dataCom }).find(
+        (x) => x.ticker === p.ticker,
+      );
+      total += (atDataCom?.quantity ?? 0) * e.amount;
+    }
+    if (total > 0) incomeReceived.set(p.ticker, total);
+  }
 
-  // 52-week ranges for holdings (price-only until distributions are loaded).
+  const position = buildDailyPosition({ sessionDate, positions, quotes, incomeReceived });
+
+  // 52-week ranges on split- and distribution-adjusted closes.
   const yearBars = await getBars(db, addDays(sessionDate, -365), sessionDate, held);
   const range52w = new Map<string, { low: number; high: number; lowDate: string }>();
   for (const t of held) {
     const series = adjustSeries(
       yearBars.filter((b) => b.ticker === t).map((b) => ({ date: b.date, close: b.close })),
-      [],
+      toActions(events.get(t) ?? []),
     );
     const r = rangeOver(series, addDays(sessionDate, -365), sessionDate);
     if (r && series.length >= 120) range52w.set(t, r);
   }
 
-  const insights = generateInsights(position, { range52w });
+  const upcomingDistributions = held.flatMap((t) =>
+    (events.get(t) ?? [])
+      .filter((e) => e.kind === "cash" && e.exDate > sessionDate)
+      .map((e) => {
+        const c = e as Extract<CorporateEvent, { kind: "cash" }>;
+        const kind: "dividendo" | "jcp" | "rendimento" =
+          c.cashKind === "jcp" ? "jcp" : c.cashKind === "rendimento" ? "rendimento" : "dividendo";
+        return {
+          ticker: t,
+          exDate: c.exDate,
+          payDate: c.paymentDate,
+          amountPerUnit: c.amount,
+          kind,
+        };
+      }),
+  );
+
+  const insights = generateInsights(position, { range52w, upcomingDistributions });
   const screen = runScreen(await screenCandidates(db, sessionDate), PROVISIONAL_RULES, {
     excludeTickers: new Set(held),
   });
@@ -223,8 +406,7 @@ export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> 
 }
 
 async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[]> {
-  const from = addDays(sessionDate, -100);
-  const bars = await getBars(db, from, sessionDate);
+  const bars = await getBars(db, addDays(sessionDate, -100), sessionDate);
   const kinds = new Map(
     (
       await db
@@ -233,6 +415,10 @@ async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[
         .toArray()
     ).map((a) => [a._id, a.kind as AssetKind]),
   );
+  const fetched = await fetchedIssuers(db);
+  const tickers = [...kinds.keys()].filter((t) => fetched.has(issuerCode(t)));
+  const events = await eventsForTickers(db, tickers);
+
   const start3m = addDays(sessionDate, -91);
   const last20 = new Set(tradingDaysBetween(addDays(sessionDate, -40), sessionDate).slice(-20));
 
@@ -248,16 +434,29 @@ async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[
   for (const [ticker, list] of byTicker) {
     const last = list.at(-1)!;
     if (last.date !== sessionDate) continue;
-    const base = list.filter((b) => b.date <= start3m).at(-1);
     const vols = list.filter((b) => last20.has(b.date)).map((b) => b.volume);
+    const known = fetched.has(issuerCode(ticker));
+    const ev = events.get(ticker) ?? [];
+    let return3m: number | undefined;
+    let dividendYield12m: number | undefined;
+    if (known) {
+      // Without event data a split would look like a crash, so only
+      // compute returns for issuers whose events are loaded.
+      const series = adjustSeries(
+        list.map((b) => ({ date: b.date, close: b.close })),
+        toActions(ev),
+      );
+      const r = periodReturn(series, start3m, sessionDate);
+      return3m = r ?? undefined;
+      dividendYield12m = cashBetween(ev, addDays(sessionDate, -365), sessionDate) / last.close;
+    }
     out.push({
       ticker,
       kind: kinds.get(ticker)!,
       close: last.close,
-      return3m: base ? last.close / base.close - 1 : undefined,
+      return3m,
+      dividendYield12m,
       avgVolume20d: vols.length >= 15 ? vols.reduce((s, v) => s + v, 0) / vols.length : undefined,
-      // Distribution history not loaded yet.
-      yearsPaying: undefined,
     });
   }
   return out;
@@ -307,7 +506,13 @@ export async function runDaily(
   db: Db,
   now: Date,
   to: string,
-  opts: { download?: DownloadOptions; send?: SendEmail } = {},
+  opts: {
+    download?: DownloadOptions;
+    send?: SendEmail;
+    /** For tests: fake B3 company/fund pages. */
+    eventsFetch?: typeof fetch;
+    eventsBatch?: number;
+  } = {},
 ): Promise<DailyResult> {
   const session = sessionToReport(now);
   if (await getDigestRecord(db, session)) return { status: "already_sent", session };
@@ -316,6 +521,18 @@ export async function runDaily(
   if (ingest.status === "not_published") return { status: "waiting_for_b3", session };
   if (ingest.status === "error")
     return { status: "error", session, step: "ingest", message: ingest.message };
+
+  // Proventos: holdings every day, plus the next issuers in rotation.
+  // Failures here never block the email.
+  const deadline = Date.now() + 120_000;
+  const tickers = [...new Set((await loadTransactions(db)).map((t) => t.ticker))];
+  await refreshTickers(db, tickers, { fetchImpl: opts.eventsFetch, deadline }).catch(
+    () => undefined,
+  );
+  await refreshNextBatch(db, now, opts.eventsBatch ?? 60, {
+    fetchImpl: opts.eventsFetch,
+    deadline,
+  }).catch(() => undefined);
 
   const digest = await buildDigest(db, session);
   const sent = await sendDigest(db, digest, to, { send: opts.send });

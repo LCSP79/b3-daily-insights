@@ -81,7 +81,7 @@ export function renderDigestText(d: Digest): string {
   if (d.screen.hits.length === 0) {
     lines.push(
       d.screen.skipped > 0
-        ? `Nenhum ativo passou nos critérios hoje. Faltam dados para avaliar ${d.screen.skipped} ativos (o histórico de proventos ainda não foi carregado).`
+        ? `Nenhum ativo passou nos critérios hoje. Ainda faltam dados de proventos de ${d.screen.skipped} ativos; eles são carregados aos poucos, um lote por dia.`
         : "Nenhum ativo passou nos critérios hoje.",
     );
   }

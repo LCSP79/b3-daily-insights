@@ -12,8 +12,11 @@ import {
   importTransactionsCsv,
   ingestDay,
   ingestYear,
+  refreshNextBatch,
+  refreshTickers,
   sendDigest,
 } from "@/server/jobs";
+import { loadTransactions } from "@/server/store";
 import { ownerEmail } from "@/server/email";
 
 export interface ActionState {
@@ -161,6 +164,28 @@ export async function sendDigestAction(
       };
     }
     return { ok: false, message: "O envio falhou.", detail: r.message };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function refreshEventsAction(): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const db = await getDb();
+    const deadline = Date.now() + 240_000; // stay inside the 300 s function limit
+    const tickers = [...new Set((await loadTransactions(db)).map((t) => t.ticker))];
+    const held = await refreshTickers(db, tickers, { deadline });
+    const batch = await refreshNextBatch(db, new Date(), 150, { deadline });
+    const errors = [...held.errors, ...batch.errors];
+    return {
+      ok: errors.length === 0,
+      message:
+        `Carteira: ${held.ok + held.empty} emissores atualizados. ` +
+        `Lote: ${batch.ok + batch.empty} de ${batch.batch} emissores, ${batch.events} eventos.` +
+        (errors.length ? ` ${errors.length} falharam (tentam de novo no próximo lote).` : ""),
+      detail: errors.length ? errors.map((e) => `${e.code}: ${e.message}`).join("\n") : undefined,
+    };
   } catch (err) {
     return fail(err);
   }
