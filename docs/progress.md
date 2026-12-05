@@ -18,17 +18,15 @@
 - Production build succeeds with no secrets set.
 - The built app was started locally and checked: `/` redirects to `/entrar`; the sign-in page and the access-denied message render; the job endpoint returns 401 without the secret and 200 with it; the health check reports a database error when MongoDB is unreachable; no server errors in the log.
 
+**Verified on the Vercel preview (2026-12-05)**
+
+- GitHub repo `LCSP79/b3-daily-insights` created; CI passes on the PR.
+- Vercel project imported; MongoDB Atlas cluster (network access 0.0.0.0/0) and Resend (test sender) set up; Resend approved as the email provider.
+- `/api/health` on the preview: config ok, database ok.
+- Owner signed in end to end with a real magic link and reached the dashboard.
+- Added during setup: `/api/health` now lists the names (never values) of missing or invalid variables. It showed the variables had not been applied to the Preview environment at first.
+
 **Still open**
 
-- Not tested yet: sending a real magic link and signing in end to end. Needs your Atlas cluster and Resend key (Phase 0 sign-off on a preview deploy).
-- Not done: Vercel project and Atlas cluster connected; GitHub repo created; the branch pushed and the PR opened. These need your accounts (see below).
-- Email provider (Resend) waits for your approval.
-- Cloudflare allows 5 cron triggers per free account; confirm projectx leaves one free.
-
-**Your next steps**
-
-1. Connect GitHub to Claude (claude.ai → Settings → Connectors) and create the private repo `b3-daily-insights`, or let Claude create it once connected.
-2. Create a free MongoDB Atlas cluster (São Paulo if offered) and a database user; add the connection string to Vercel as `MONGODB_URI`.
-3. Create a Resend account and API key; add it to Vercel as `AUTH_RESEND_KEY`.
-4. Import the repo into Vercel and add the rest of `.env.example` (`AUTH_SECRET`, `ALLOWED_EMAILS`, `JOB_SECRET`, `EMAIL_FROM`).
-5. Open the preview URL, sign in with your email, and confirm the dashboard greets you.
+- Cloudflare allows 5 cron triggers per free account; confirm projectx leaves one free (needed in Phase 2).
+- Emails come from Resend's test sender and can only reach the owner's address until a domain is verified (fine for the pilot).
