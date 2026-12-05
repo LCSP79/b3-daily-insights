@@ -213,10 +213,9 @@ export function HoldingsTable({ rows, classes }: Props) {
         </table>
       </div>
       <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-        &quot;Com proventos&quot; somaquot;C/ proventos&quot;Com proventos&quot; somaquot; soma ao
-        resultado os proventos com data-com desde a compra, pagos ou a receber (brutos). Marque um
-        ou mais tipos (clique de novo para desmarcar). Peso em relação ao que está filtrado. Clique
-        no título de uma coluna para ordenar.
+        &quot;C/ proventos&quot; soma ao resultado os proventos com data-com desde a compra, pagos
+        ou a receber (brutos). Marque um ou mais tipos (clique de novo para desmarcar). Peso em
+        relação ao que está filtrado. Clique no título de uma coluna para ordenar.
       </p>
     </>
   );
@@ -238,7 +237,9 @@ function GroupRows(props: {
   return (
     <>
       <tr className={props.total ? "sub total" : "sub"}>
-        <td colSpan={5}>{props.label}</td>
+        <td colSpan={5}>
+          <span className="sticky-label">{props.label}</span>
+        </td>
         <td className="n">{formatBRL(props.value)}</td>
         <td className={`n ${sign(props.pnl)}`}>{formatSignedBRL(props.pnl)}</td>
         <td className={`n ${sign(props.pnlPct)}`}>

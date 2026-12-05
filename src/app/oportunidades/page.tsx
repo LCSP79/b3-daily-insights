@@ -54,6 +54,8 @@ function toRow(x: DipRow, rank: number | null): OpportunityRow {
     returnYtd: m.returnYtd,
     return12m: m.return12m,
     dyByYear: x.dyByYear,
+    avgCash5: x.avgCash5,
+    bazinCeiling: x.bazinCeiling,
     why: [...x.failed, ...(x.missing.length ? ["sem dados para: " + x.missing.join("; ")] : [])],
   };
 }
@@ -111,7 +113,14 @@ async function Oportunidades() {
           held={fiis.held.map((x) => toRow(x, null))}
           dyYears={s.dyYears}
           storageKey="oportunidades:fiis:colunas-ocultas"
-          defaultHidden={["newLowLast5", ...s.dyYears.slice(0, -1).map((y) => `dy-${y}`), "health"]}
+          defaultHidden={[
+            "newLowLast5",
+            "dyAvg5",
+            "bazin",
+            "bazinMargin",
+            ...s.dyYears.slice(0, -1).map((y) => `dy-${y}`),
+            "health",
+          ]}
         />
       </section>
 

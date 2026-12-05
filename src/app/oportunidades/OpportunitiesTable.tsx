@@ -29,6 +29,10 @@ export interface OpportunityRow {
   why: string[];
   /** DY per year, aligned with the table's dyYears. */
   dyByYear: (number | null)[];
+  /** Average cash per share, last 5 closed years (stocks). */
+  avgCash5: number | null;
+  /** Bazin ceiling price (average ÷ 6%). */
+  bazinCeiling: number | null;
 }
 
 interface Column {
@@ -53,14 +57,6 @@ const pp = (v: number) => `${v > 0 ? "+" : ""}${mi.format(v * 100)} p.p.`;
 
 const BASE_COLUMNS: Column[] = [
   {
-    key: "rank",
-    label: "#",
-    numeric: true,
-    title: "Ordem do filtro",
-    value: (r) => r.rank,
-    render: (r) => r.rank ?? "",
-  },
-  {
     key: "ticker",
     label: "Ativo",
     numeric: false,
@@ -71,6 +67,14 @@ const BASE_COLUMNS: Column[] = [
         {r.held && r.rank !== null ? <span className="muted"> · na carteira</span> : null}
       </>
     ),
+  },
+  {
+    key: "rank",
+    label: "#",
+    numeric: true,
+    title: "Ordem do filtro",
+    value: (r) => r.rank,
+    render: (r) => r.rank ?? "",
   },
   {
     key: "name",
@@ -223,8 +227,39 @@ function buildColumns(dyYears: number[]): Column[] {
       return v === null || v === undefined ? "—" : formatPct(v);
     },
   }));
+  const bazin: Column[] = [
+    {
+      key: "dyAvg5",
+      label: "DY médio 5a",
+      title: "Média dos proventos por ação dos últimos 5 anos fechados ÷ preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.avgCash5 !== null && r.close > 0 ? r.avgCash5 / r.close : null),
+      render: (r) => (r.avgCash5 !== null && r.close > 0 ? formatPct(r.avgCash5 / r.close) : "—"),
+    },
+    {
+      key: "bazin",
+      label: "Preço teto (Bazin)",
+      title:
+        "Preço em que a média de proventos dos últimos 5 anos renderia 6% ao ano (método Décio Bazin)",
+      numeric: true,
+      desc: true,
+      value: (r) => r.bazinCeiling,
+      render: (r) => (r.bazinCeiling !== null ? formatBRL(r.bazinCeiling) : "—"),
+    },
+    {
+      key: "bazinMargin",
+      label: "Margem p/ teto",
+      title: "Quanto o preço teto está acima (+) ou abaixo (−) do preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.bazinCeiling !== null && r.close > 0 ? r.bazinCeiling / r.close - 1 : null),
+      render: (r) =>
+        signed(r.bazinCeiling !== null && r.close > 0 ? r.bazinCeiling / r.close - 1 : null),
+    },
+  ];
   const at = BASE_COLUMNS.findIndex((c) => c.key === "dividendYield12m") + 1;
-  return [...BASE_COLUMNS.slice(0, at), ...years, ...BASE_COLUMNS.slice(at)];
+  return [...BASE_COLUMNS.slice(0, at), ...years, ...bazin, ...BASE_COLUMNS.slice(at)];
 }
 
 function sortRows(rows: OpportunityRow[], col: Column | null, dir: 1 | -1) {
@@ -436,7 +471,9 @@ export function OpportunitiesTable({
             {bottom.length ? (
               <tr className="sub">
                 <td colSpan={columns.length}>
-                  Já na sua carteira, fora da lista ({bottom.length})
+                  <span className="sticky-label">
+                    Já na sua carteira, fora da lista ({bottom.length})
+                  </span>
                 </td>
               </tr>
             ) : null}
@@ -454,7 +491,7 @@ function Row({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
   return (
     <tr>
       {columns.map((c) => (
-        <td key={c.key} className={c.numeric ? "n" : undefined}>
+        <td key={c.key} className={c.numeric ? "n" : c.key === "why" ? "wrap" : undefined}>
           {c.render(r)}
         </td>
       ))}

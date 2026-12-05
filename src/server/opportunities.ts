@@ -29,6 +29,8 @@ import {
 } from "./store";
 
 export const BENCHMARK = "BOVA11";
+/** Décio Bazin's ceiling price: the price at which the average dividend yields 6%. */
+export const BAZIN_YIELD = 0.06;
 const KINDS: DipKind[] = ["stock", "unit", "fii"];
 const RECOVERY_BDI = new Set(["07", "08"]);
 
@@ -117,6 +119,12 @@ export interface DipRow extends DipResult {
    * so far ÷ today's close). Null when the history is not loaded.
    */
   dyByYear: (number | null)[];
+  /**
+   * Average cash per share over the last 5 closed years, the Bazin ceiling
+   * price (that average ÷ 6%) and the margin of the current price to it.
+   */
+  avgCash5: number | null;
+  bazinCeiling: number | null;
 }
 
 export interface DipScreen {
@@ -229,6 +237,8 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       name: a.name?.trim() ?? "",
       held: held.has(t),
       dyByYear: [],
+      avgCash5: null,
+      bazinCeiling: null,
     });
   }
 
@@ -275,6 +285,11 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
     const perYear = byType
       ? (cls && byType[cls]) || (types.length === 1 ? byType[types[0]!] : undefined)
       : undefined;
+    if (perYear) {
+      const closed = [1, 2, 3, 4, 5].map((k) => perYear[String(thisYear - k)] ?? 0);
+      x.avgCash5 = closed.reduce((a, b) => a + b, 0) / closed.length;
+      x.bazinCeiling = x.avgCash5 / BAZIN_YIELD;
+    }
     x.dyByYear = dyYears.map((y, i) => {
       const p = price(i);
       if (!perYear || !p) return null;
