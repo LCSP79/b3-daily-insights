@@ -61,9 +61,27 @@ async function main() {
         console.log(`not JSON: ${text.slice(0, 200)}`);
         continue;
       }
+      // Some endpoints return a JSON string that itself holds JSON.
+      if (typeof json === "string" && json.length > 2) {
+        try {
+          json = JSON.parse(json);
+          console.log("(double-encoded JSON, unwrapped)");
+        } catch {
+          /* keep as string */
+        }
+      }
       console.log(`shape: ${shape(json).slice(0, 1500)}`);
-      const pretty = JSON.stringify(json, null, 1);
-      console.log(pretty.slice(0, 2500));
+      const root = (Array.isArray(json) ? json[0] : json) as Record<string, unknown> | undefined;
+      for (const key of ["cashDividends", "stockDividends", "subscriptions"]) {
+        const list = root?.[key];
+        if (Array.isArray(list)) {
+          console.log(`${key}: ${list.length} items; first 3:`);
+          console.log(JSON.stringify(list.slice(0, 3), null, 1));
+        }
+      }
+      if (root) console.log(`top-level keys: ${Object.keys(root).join(", ")}`);
+      if (!root || !("cashDividends" in root))
+        console.log(JSON.stringify(json, null, 1).slice(0, 1500));
     } catch (err) {
       console.log(`\n=== ${label}: FAILED ${err instanceof Error ? err.message : err}`);
     }
