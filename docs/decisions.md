@@ -81,3 +81,7 @@ Email provider: **Resend proposed, pending owner approval.** For the pilot, mail
 ## Buy-the-dip rules approved (2026-12-06)
 
 The owner approved the proposed rules (src/core/dip.ts). Price, liquidity and proventos rules apply now. The CVM health rules (profit, ROE, net debt/EBITDA, margin, P/L vs history) and FII P/VP are listed as pending and do not filter yet. The page shows every asset that passes, plus the holdings that do not, with the reasons. The email shows the 10 best. Proventos receivable count gross in the total, as XP does; checked on XP's screen on 06/12/2026 (R$ 201,84 + R$ 66,89).
+
+## Long proventos history for "paid in 4 of the last 5 years" (2026-12-06)
+
+B3's company "supplement" keeps only about 12 months of cash distributions (probed: PETR, BBAS, ITSA, TAEE, CMIG, VALE, BBSE, CSMG), so every stock failed the 4-of-5-years rule while FIIs (12-month rule) passed. B3's cash-dividend list (`GetListedCashDividends`, keyed by trading name, found via `GetInitialCompanies`) goes back to 2004–2007. The app stores, per issuer, the years with a cash event (refreshed every 30 days) for liquid stocks and holdings. Until an issuer is loaded, the rule shows "sem dados" instead of failing.

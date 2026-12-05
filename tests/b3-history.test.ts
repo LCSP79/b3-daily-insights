@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { fetchCashYears, fetchTradingName, yearOf } from "@/server/b3-history";
+
+const decode = (url: string) =>
+  JSON.parse(Buffer.from(url.split("/").pop()!, "base64").toString()) as Record<string, unknown>;
+
+describe("B3 long proventos history", () => {
+  it("parses B3 dates and ignores the 31/12/9999 placeholder", () => {
+    expect(yearOf("21/08/2026")).toBe(2026);
+    expect(yearOf("31/12/9999")).toBeNull();
+    expect(yearOf("")).toBeNull();
+  });
+
+  it("finds the trading name of an issuer code among search results", async () => {
+    const fake: typeof fetch = async () =>
+      Response.json({
+        results: [
+          { issuingCompany: "BBAS", tradingName: "BRASIL" },
+          { issuingCompany: "BBSE", tradingName: "BBSEGURIDADE" },
+        ],
+      });
+    expect(await fetchTradingName("BBAS", { fetchImpl: fake })).toBe("BRASIL");
+    expect(await fetchTradingName("XXXX", { fetchImpl: fake })).toBeNull();
+  });
+
+  it("collects years with cash proventos and stops paging past the window", async () => {
+    const pages: Record<number, { lastDatePriorEx: string; valueCash: string }[]> = {
+      1: [
+        { lastDatePriorEx: "21/08/2026", valueCash: "0,67" },
+        { lastDatePriorEx: "10/05/2024", valueCash: "1,10" },
+        { lastDatePriorEx: "10/05/2023", valueCash: "0,00" }, // zero: not a payment
+      ],
+      2: [
+        { lastDatePriorEx: "10/05/2022", valueCash: "0,30" },
+        { lastDatePriorEx: "10/05/2019", valueCash: "0,30" }, // older than the window → stop
+      ],
+      3: [{ lastDatePriorEx: "10/05/2018", valueCash: "0,30" }],
+    };
+    const asked: number[] = [];
+    const fake: typeof fetch = async (input) => {
+      const { pageNumber } = decode(String(input)) as { pageNumber: number };
+      asked.push(pageNumber);
+      return Response.json(JSON.stringify({ page: { totalPages: 3 }, results: pages[pageNumber] }));
+    };
+    expect(await fetchCashYears("PETROBRAS", 2020, { fetchImpl: fake })).toEqual([
+      2022, 2024, 2026,
+    ]);
+    expect(asked).toEqual([1, 2]);
+  });
+});

@@ -6,7 +6,6 @@ import {
   evaluateDip,
   lastVsAverage,
   monthsWithCash,
-  yearsWithCash,
   type DipKind,
   type DipMetrics,
   type DipResult,
@@ -14,11 +13,95 @@ import {
 import { computePositions, openPositions } from "@/core/positions";
 import type { ScreenResult } from "@/core/screen";
 import { eventsForTickers, toActions } from "./jobs";
-import { COLLECTIONS, fetchedIssuers, getBars, loadTransactions, type AssetDoc } from "./store";
+import { fetchCashYears, fetchTradingName } from "./b3-history";
+import {
+  COLLECTIONS,
+  fetchedIssuers,
+  getBars,
+  getCashYears,
+  saveCashHistory,
+  cashHistoryToRefresh,
+  loadTransactions,
+  type AssetDoc,
+} from "./store";
 
 export const BENCHMARK = "BOVA11";
 const KINDS: DipKind[] = ["stock", "unit", "fii"];
 const RECOVERY_BDI = new Set(["07", "08"]);
+
+/** Average daily volume over the last 20 sessions, and the tickers above the rules' floors. */
+async function liquidity(db: Db, sessionDate: string, byTicker: Map<string, AssetDoc>) {
+  const last20 = new Set(tradingDaysBetween(addDays(sessionDate, -40), sessionDate).slice(-20));
+  const month = await getBars(db, addDays(sessionDate, -40), sessionDate);
+  const volumes = new Map<string, number[]>();
+  for (const b of month) {
+    if (!byTicker.has(b.ticker) || !last20.has(b.date)) continue;
+    let v = volumes.get(b.ticker);
+    if (!v) volumes.set(b.ticker, (v = []));
+    v.push(b.volume);
+  }
+  const avgVolume = new Map<string, number>();
+  for (const [t, v] of volumes)
+    if (v.length >= 15) avgVolume.set(t, v.reduce((s, x) => s + x, 0) / v.length);
+  const liquid = [...avgVolume]
+    .filter(([t, v]) => v >= (byTicker.get(t)!.kind === "fii" ? 2_000_000 : 10_000_000))
+    .map(([t]) => t);
+  return { avgVolume, liquid };
+}
+
+async function screenAssets(db: Db) {
+  const assets = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find({ kind: { $in: KINDS } })
+    .toArray();
+  return new Map(assets.map((a) => [a._id, a]));
+}
+
+/**
+ * Load the long proventos history (years with cash events) for the issuers
+ * of liquid stocks and of holdings, oldest-fetched first, until the deadline.
+ */
+export async function refreshCashHistory(
+  db: Db,
+  sessionDate: string,
+  opts: { deadline?: number; fetchImpl?: typeof fetch; staleDays?: number } = {},
+) {
+  const byTicker = await screenAssets(db);
+  const { liquid } = await liquidity(db, sessionDate, byTicker);
+  const heldTickers = openPositions(
+    computePositions(await loadTransactions(db), { asOf: sessionDate }),
+  ).map((p) => p.ticker);
+  const stockTickers = [...new Set([...liquid, ...heldTickers])].filter(
+    (t) => byTicker.get(t) && byTicker.get(t)!.kind !== "fii",
+  );
+  const codes = [...new Set(stockTickers.map(issuerCode))].sort();
+  const stale = new Date(Date.now() - (opts.staleDays ?? 30) * 86_400_000);
+  const todo = await cashHistoryToRefresh(db, codes, stale);
+  const sinceYear = Number(sessionDate.slice(0, 4)) - 6;
+  let done = 0;
+  const errors: string[] = [];
+  for (const code of todo) {
+    if (opts.deadline && Date.now() > opts.deadline) break;
+    try {
+      const name = await fetchTradingName(code, { fetchImpl: opts.fetchImpl });
+      if (!name) {
+        await saveCashHistory(db, code, { tradingName: null, cashHistoryStatus: "not_found" });
+      } else {
+        const years = await fetchCashYears(name, sinceYear, { fetchImpl: opts.fetchImpl });
+        await saveCashHistory(db, code, {
+          tradingName: name,
+          cashYears: years,
+          cashHistoryStatus: "ok",
+        });
+      }
+      done++;
+    } catch (err) {
+      errors.push(`${code}: ${err instanceof Error ? err.message : err}`);
+      await saveCashHistory(db, code, { cashHistoryStatus: "error" });
+    }
+  }
+  return { total: codes.length, todo: todo.length, done, remaining: todo.length - done, errors };
+}
 
 export interface DipRow extends DipResult {
   name: string;
@@ -47,11 +130,7 @@ export interface DipScreen {
  * the year of history and proventos needed by the other rules.
  */
 export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScreen> {
-  const assets = await db
-    .collection<AssetDoc>(COLLECTIONS.assets)
-    .find({ kind: { $in: KINDS } })
-    .toArray();
-  const byTicker = new Map(assets.map((a) => [a._id, a]));
+  const byTicker = await screenAssets(db);
 
   const held = new Set(
     openPositions(computePositions(await loadTransactions(db), { asOf: sessionDate }))
@@ -60,27 +139,16 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   );
 
   // 1. Liquidity on the last 20 sessions.
-  const last20 = new Set(tradingDaysBetween(addDays(sessionDate, -40), sessionDate).slice(-20));
-  const month = await getBars(db, addDays(sessionDate, -40), sessionDate);
-  const volumes = new Map<string, number[]>();
-  for (const b of month) {
-    if (!byTicker.has(b.ticker) || !last20.has(b.date)) continue;
-    let v = volumes.get(b.ticker);
-    if (!v) volumes.set(b.ticker, (v = []));
-    v.push(b.volume);
-  }
-  const avgVolume = new Map<string, number>();
-  for (const [t, v] of volumes)
-    if (v.length >= 15) avgVolume.set(t, v.reduce((s, x) => s + x, 0) / v.length);
-  const liquid = [...avgVolume]
-    .filter(([t, v]) => v >= (byTicker.get(t)!.kind === "fii" ? 2_000_000 : 10_000_000))
-    .map(([t]) => t);
+  const { avgVolume, liquid } = await liquidity(db, sessionDate, byTicker);
   const tickers = [...new Set([...liquid, ...held])];
 
   // 2. A year of bars and the proventos history for those.
   const bars = await getBars(db, addDays(sessionDate, -380), sessionDate, [...tickers, BENCHMARK]);
   const events = await eventsForTickers(db, tickers);
   const fetched = await fetchedIssuers(db);
+  // Long history (years with proventos); the B3 supplement keeps only ~12 months.
+  const cashYears = await getCashYears(db, [...new Set(tickers.map(issuerCode))]);
+  const thisYear = Number(sessionDate.slice(0, 4));
   const series = new Map<string, { date: string; close: number }[]>();
   for (const b of bars) {
     let s = series.get(b.ticker);
@@ -125,12 +193,10 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       newLowLast5: range ? last5.includes(range.lowDate) : null,
       benchmarkSinceHigh: benchSinceHigh,
       yearsWithProventos:
-        known && a.kind !== "fii"
-          ? yearsWithCash(
-              cash.map((e) => e.exDate),
-              sessionDate,
-            )
-          : null,
+        a.kind === "fii" || !cashYears.has(issuerCode(t))
+          ? null
+          : cashYears.get(issuerCode(t))!.filter((y) => y >= thisYear - 5 && y <= thisYear - 1)
+              .length,
       monthsPaid12:
         known && a.kind === "fii"
           ? monthsWithCash(

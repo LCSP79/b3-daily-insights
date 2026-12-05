@@ -1,0 +1,84 @@
+/**
+ * Long proventos history from B3 (Phase 3).
+ *
+ * The "supplement" pages used for proventos keep only about 12 months of
+ * cash distributions, too short for "paid in 4 of the last 5 years". B3's
+ * cash-dividend list goes back decades but is keyed by the company's
+ * trading name, so: issuer code → trading name → years with a cash event.
+ * Probed from GitHub Actions on 06/12/2026 (PETROBRAS back to 2007).
+ */
+
+const BASE = "https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall";
+const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64");
+
+export interface FetchOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+async function getJson(url: string, opts: FetchOptions): Promise<unknown> {
+  const res = await (opts.fetchImpl ?? fetch)(url, {
+    headers: { accept: "application/json", "user-agent": "b3-daily-insights (private)" },
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
+  });
+  if (!res.ok) throw new Error(`B3 HTTP ${res.status}`);
+  let body: unknown = JSON.parse(await res.text());
+  // B3 sometimes double-encodes its JSON.
+  if (typeof body === "string") body = JSON.parse(body);
+  return body;
+}
+
+export const initialCompaniesUrl = (code: string) =>
+  `${BASE}/GetInitialCompanies/${b64({ language: "pt-br", pageNumber: 1, pageSize: 20, company: code })}`;
+
+export const cashDividendsUrl = (tradingName: string, pageNumber: number) =>
+  `${BASE}/GetListedCashDividends/${b64({ language: "pt-br", pageNumber, pageSize: 120, tradingName })}`;
+
+/** Trading name for an issuer code (e.g. "BBAS" → "BRASIL"), or null if not listed. */
+export async function fetchTradingName(
+  code: string,
+  opts: FetchOptions = {},
+): Promise<string | null> {
+  const body = (await getJson(initialCompaniesUrl(code), opts)) as {
+    results?: { issuingCompany?: string; tradingName?: string }[];
+  };
+  const hit = (body.results ?? []).find((r) => r.issuingCompany?.trim() === code);
+  return hit?.tradingName?.trim() || null;
+}
+
+/** dd/mm/yyyy → yyyy; null for B3's "no date" (31/12/9999) or malformed values. */
+export function yearOf(brDate: string | undefined): number | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((brDate ?? "").trim());
+  if (!m) return null;
+  const y = Number(m[3]);
+  return y >= 1990 && y < 9000 ? y : null;
+}
+
+/**
+ * Years with at least one cash distribution (by the last day "com"), back to
+ * `sinceYear`. Rows come newest first, so paging stops once older rows appear.
+ */
+export async function fetchCashYears(
+  tradingName: string,
+  sinceYear: number,
+  opts: FetchOptions = {},
+): Promise<number[]> {
+  const years = new Set<number>();
+  for (let page = 1; page <= 10; page++) {
+    const body = (await getJson(cashDividendsUrl(tradingName, page), opts)) as {
+      page?: { totalPages?: number };
+      results?: { lastDatePriorEx?: string; valueCash?: string }[];
+    };
+    const rows = body.results ?? [];
+    let oldest = Infinity;
+    for (const r of rows) {
+      const y = yearOf(r.lastDatePriorEx);
+      if (y === null) continue;
+      oldest = Math.min(oldest, y);
+      const value = Number((r.valueCash ?? "0").replace(/\./g, "").replace(",", "."));
+      if (y >= sinceYear && value > 0) years.add(y);
+    }
+    if (rows.length === 0 || oldest < sinceYear || page >= (body.page?.totalPages ?? 1)) break;
+  }
+  return [...years].sort((a, b) => a - b);
+}

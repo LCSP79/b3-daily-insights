@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { runDaily } from "@/server/jobs";
 import { ownerEmail } from "@/server/email";
 import { buildDashboard, refreshBcb, snapshotValuation } from "@/server/portfolio";
+import { refreshCashHistory } from "@/server/opportunities";
 import { dateInZone } from "@/core/calendar";
 
 export const maxDuration = 300;
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
       const bcb = await refreshBcb(db, dateInZone(new Date(), "America/Sao_Paulo"));
       const dashboard = await buildDashboard(db, result.session);
       if (dashboard) await snapshotValuation(db, dashboard);
+      // Long proventos history for the buy-the-dip rules, a slice per run.
+      await refreshCashHistory(db, result.session, { deadline: Date.now() + 60_000 });
       extras = { bcbErrors: bcb.errors, snapshot: Boolean(dashboard) };
     } catch (err) {
       extras = { bcbErrors: [err instanceof Error ? err.message : String(err)] };

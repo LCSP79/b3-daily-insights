@@ -17,6 +17,7 @@ import {
   DigestForms,
   ImportSeedForm,
   RefreshBcbForm,
+  RefreshCashHistoryForm,
   IngestDayForm,
   IngestYearForm,
   RefreshEventsForm,
@@ -100,6 +101,16 @@ async function AdminContent() {
           atualiza sozinho; use o botão para carregar a primeira vez.
         </p>
         <RefreshBcbForm />
+      </section>
+
+      <section className="card">
+        <h2>Histórico de proventos</h2>
+        <p className="muted">
+          Para a regra &quot;pagou proventos em 4 dos últimos 5 anos&quot;. Carrega as empresas com
+          liquidez e as da carteira; cada clique processa por até 4 minutos. O job diário completa o
+          resto sozinho.
+        </p>
+        <RefreshCashHistoryForm />
       </section>
 
       <section className="card">

@@ -16,7 +16,8 @@ import {
   refreshTickers,
   sendDigest,
 } from "@/server/jobs";
-import { loadTransactions } from "@/server/store";
+import { latestQuoteDate, loadTransactions } from "@/server/store";
+import { refreshCashHistory } from "@/server/opportunities";
 import { ownerEmail } from "@/server/email";
 import { ingestCrypto } from "@/server/crypto";
 import {
@@ -241,6 +242,25 @@ export async function refreshBcbAction(): Promise<ActionState> {
       ok: r.errors.length === 0,
       message: `CDI: ${r.cdi} dias gravados. Dólar australiano: ${r.aud} dias.${focus}`,
       detail: r.errors.length ? r.errors.join("\n") : undefined,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function refreshCashHistoryAction(): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const db = await getDb();
+    const session = (await latestQuoteDate(db)) ?? sessionToReport(new Date());
+    const r = await refreshCashHistory(db, session, { deadline: Date.now() + 240_000 });
+    return {
+      ok: r.errors.length === 0,
+      message:
+        `Histórico de proventos (5 anos): ${r.done} empresas carregadas agora; ` +
+        `${r.total - r.remaining} de ${r.total} com liquidez prontas.` +
+        (r.remaining ? ` Faltam ${r.remaining}: clique de novo.` : ""),
+      detail: r.errors.length ? r.errors.slice(0, 10).join("\n") : undefined,
     };
   } catch (err) {
     return fail(err);

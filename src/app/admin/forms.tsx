@@ -9,6 +9,7 @@ import {
   previewDigestAction,
   refreshEventsAction,
   refreshBcbAction,
+  refreshCashHistoryAction,
   sendDigestAction,
   type ActionState,
 } from "./actions";
@@ -124,6 +125,18 @@ export function RefreshBcbForm() {
     <form action={action}>
       <button type="submit" disabled={pending}>
         Atualizar CDI, dólar australiano e Focus
+      </button>
+      <Result state={state} pending={pending} />
+    </form>
+  );
+}
+
+export function RefreshCashHistoryForm() {
+  const [state, action, pending] = useActionState(refreshCashHistoryAction, null);
+  return (
+    <form action={action}>
+      <button type="submit" disabled={pending}>
+        Carregar histórico de proventos (5 anos)
       </button>
       <Result state={state} pending={pending} />
     </form>

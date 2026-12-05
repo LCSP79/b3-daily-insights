@@ -88,6 +88,11 @@ export interface IssuerDoc {
   lastStatus?: "ok" | "empty" | "error";
   lastMessage?: string;
   events?: number;
+  /** Long proventos history (B3 cash-dividend list), for "paid in 4 of 5 years". */
+  tradingName?: string | null;
+  cashYears?: number[];
+  cashHistoryFetched?: Date;
+  cashHistoryStatus?: "ok" | "not_found" | "error";
 }
 
 export interface DigestDoc {
@@ -707,4 +712,43 @@ export async function replaceManualReceivables(db: Db, docs: readonly ManualRece
 
 export async function loadManualReceivables(db: Db) {
   return db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables).find().toArray();
+}
+
+/** Years with cash proventos per issuer code, where the long history is loaded. */
+export async function getCashYears(db: Db, codes: readonly string[]) {
+  const docs = await db
+    .collection<IssuerDoc>(COLLECTIONS.issuers)
+    .find({ _id: { $in: [...codes] }, cashHistoryStatus: "ok" }, { projection: { cashYears: 1 } })
+    .toArray();
+  return new Map(docs.map((d) => [d._id, d.cashYears ?? []]));
+}
+
+export async function saveCashHistory(
+  db: Db,
+  code: string,
+  update: Pick<IssuerDoc, "tradingName" | "cashYears" | "cashHistoryStatus">,
+) {
+  await db
+    .collection<IssuerDoc>(COLLECTIONS.issuers)
+    .updateOne(
+      { _id: code },
+      { $set: { ...update, cashHistoryFetched: new Date() }, $setOnInsert: { kind: "company" } },
+      { upsert: true },
+    );
+}
+
+/** Of `codes`, those whose long history is missing or older than `staleBefore`. */
+export async function cashHistoryToRefresh(db: Db, codes: readonly string[], staleBefore: Date) {
+  const fresh = new Set(
+    (
+      await db
+        .collection<IssuerDoc>(COLLECTIONS.issuers)
+        .find(
+          { _id: { $in: [...codes] }, cashHistoryFetched: { $gte: staleBefore } },
+          { projection: { _id: 1 } },
+        )
+        .toArray()
+    ).map((d) => d._id),
+  );
+  return codes.filter((c) => !fresh.has(c));
 }
