@@ -32,7 +32,5 @@ jobs:
       - run: npx tsx scripts/probe-b3.ts $PROBE_DATE
         env:
           PROBE_DATE: ${{ github.event.inputs.date }}
-      - name: Inspect the yearly zip structure
-        run: npx tsx scripts/zipinfo-b3.ts COTAHIST_A2025.ZIP && npx tsx scripts/zipinfo-b3.ts COTAHIST_D04122026.ZIP
       - name: Stream a full yearly file and measure memory
         run: npx tsx scripts/probe-b3.ts --year 2025

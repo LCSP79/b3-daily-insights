@@ -1,4 +1,4 @@
-import { Unzip, UnzipInflate, unzipSync } from "fflate";
+import { Inflate, unzipSync } from "fflate";
 import {
   CotahistParser,
   dailyFileName,
@@ -98,8 +98,15 @@ export type ParsedDownload =
 
 /**
  * Streaming download + unzip + parse. Memory stays small even for yearly
- * files (~700 MB of text once unzipped): bytes are inflated and parsed as
+ * files (~780 MB of text once unzipped): bytes are inflated and parsed as
  * they arrive, and only rows that pass the filters are kept.
+ *
+ * B3 zips hold one file and use "data descriptors" (sizes come after the
+ * data, flag 0x8). Generic streaming unzippers then have to search the
+ * compressed bytes for the descriptor signature, which can occur by chance in
+ * a large file and cut it short ("unexpected EOF" on COTAHIST_A2025.ZIP). So
+ * we read the local header ourselves and hand the raw deflate stream to the
+ * inflater, which knows where the data ends.
  */
 export async function downloadAndParse(
   fileName: string,
@@ -121,50 +128,65 @@ export async function downloadAndParse(
 
     const parser = new CotahistParser(parseOptions);
     const decoder = new TextDecoder("latin1");
-    let foundTxt = false;
-    let inflateError: Error | null = null;
-    let txtDone = false;
-
-    const unzip = new Unzip((file) => {
-      if (foundTxt || !/\.txt$/i.test(file.name)) return;
-      foundTxt = true;
-      file.ondata = (err, data, final) => {
-        if (err) {
-          inflateError = err;
-          return;
-        }
-        parser.push(decoder.decode(data, { stream: !final }));
-        if (final) txtDone = true;
-      };
-      file.start();
+    let finished = false;
+    const inflater = new Inflate((data, final) => {
+      parser.push(decoder.decode(data, { stream: !final }));
+      if (final) finished = true;
     });
-    unzip.register(UnzipInflate);
 
     const reader = res.body.getReader();
     let bytes = 0;
-    let first = true;
+    let head = new Uint8Array(0); // bytes until the local header is complete
+    let dataStarted = false;
+
     for (;;) {
       const { done, value } = await reader.read();
       if (done) {
-        unzip.push(new Uint8Array(0), true);
+        // Signal end of input; the inflater stops at the deflate stream's own
+        // final block and ignores the descriptor and central directory after it.
+        if (dataStarted && !finished) inflater.push(new Uint8Array(0), true);
         break;
       }
-      if (first) {
-        first = false;
-        // B3 answers some missing files with an HTML page and status 200.
-        if (!looksLikeZip(value)) {
+      bytes += value.length;
+      let chunk = value;
+
+      if (!dataStarted) {
+        head = concat(head, chunk);
+        if (head.length >= 4 && !looksLikeZip(head)) {
+          // B3 answers some missing files with an HTML page and status 200.
           await reader.cancel();
           return { status: "not_found", fileName, httpStatus: res.status };
         }
+        if (head.length < 30) continue;
+        const dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+        const method = dv.getUint16(8, true);
+        const nameLen = dv.getUint16(26, true);
+        const extraLen = dv.getUint16(28, true);
+        const start = 30 + nameLen + extraLen;
+        if (head.length < start) continue;
+        const name = new TextDecoder("latin1").decode(head.subarray(30, 30 + nameLen));
+        if (!/\.txt$/i.test(name)) {
+          await reader.cancel();
+          return { status: "error", fileName, message: "zip has no .TXT file" };
+        }
+        if (method !== 8) {
+          await reader.cancel();
+          return { status: "error", fileName, message: `unsupported zip method ${method}` };
+        }
+        dataStarted = true;
+        chunk = head.subarray(start);
+        head = new Uint8Array(0);
       }
-      bytes += value.length;
-      unzip.push(value);
-      if (inflateError) throw inflateError;
+
+      if (chunk.length > 0) inflater.push(chunk);
     }
 
-    if (inflateError) throw inflateError;
-    if (!foundTxt) return { status: "error", fileName, message: "zip has no .TXT file" };
-    if (!txtDone)
+    if (!dataStarted) {
+      return bytes === 0
+        ? { status: "not_found", fileName, httpStatus: res.status }
+        : { status: "error", fileName, message: "truncated zip header" };
+    }
+    if (!finished)
       return { status: "error", fileName, message: "zip ended before the TXT was complete" };
     return { status: "ok", fileName, result: parser.end(), bytes };
   } catch (err) {
@@ -174,6 +196,14 @@ export async function downloadAndParse(
   } finally {
     clearTimeout(timer);
   }
+}
+
+function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
+  if (a.length === 0) return b;
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a);
+  out.set(b, a.length);
+  return out;
 }
 
 export const parseDaily = (date: string, o?: DownloadOptions) =>

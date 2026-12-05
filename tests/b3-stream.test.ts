@@ -1,10 +1,30 @@
-import { zipSync } from "fflate";
+import { Zip, ZipDeflate, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { CotahistParser, parseCotahist, isComplete } from "@/core/cotahist";
 import { downloadAndParse } from "@/server/b3";
 import { headerRecord, quoteRecord, sampleDailyFile, trailerRecord } from "./fixtures/cotahist";
 
 const latin1 = (t: string) => Uint8Array.from(t, (c) => c.charCodeAt(0) & 0xff);
+
+/** A zip like B3's: one entry, sizes in a trailing data descriptor (flag 0x8). */
+function b3StyleZip(name: string, text: string): Uint8Array {
+  const parts: Uint8Array[] = [];
+  const zip = new Zip((err, data) => {
+    if (err) throw err;
+    parts.push(data);
+  });
+  const entry = new ZipDeflate(name, { level: 6 });
+  zip.add(entry);
+  entry.push(latin1(text), true);
+  zip.end();
+  const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
 
 /** A fetch whose body arrives in small pieces, like a real network stream. */
 function chunkedFetch(bytes: Uint8Array, chunkSize: number, status = 200): typeof fetch {
@@ -127,6 +147,45 @@ describe("downloadAndParse (streaming)", () => {
       { fetchImpl: chunkedFetch(cut, 100) },
     );
     expect(r.status).toBe("error");
+  });
+
+  it("reads B3-style zips with data descriptors (flag 0x8)", async () => {
+    const zip = b3StyleZip("COTAHIST_D04122026.TXT", sampleDailyFile());
+    expect(new DataView(zip.buffer).getUint16(6, true) & 0x8).toBe(0x8);
+    const r = await downloadAndParse(
+      "COTAHIST_D04122026.ZIP",
+      {},
+      { fetchImpl: chunkedFetch(zip, 97) },
+    );
+    expect(r.status).toBe("ok");
+    if (r.status === "ok") expect(isComplete(r.result)).toBe(true);
+  });
+
+  it("is not fooled by descriptor-like bytes inside the data", async () => {
+    // "PK\x07\x08" in the text survives into the compressed stream at low compression.
+    const marker = "PK\x07\x08";
+    const text = sampleDailyFile().replace(/BRASIL {6}/, ("BR" + marker).padEnd(12, " "));
+    const parts: Uint8Array[] = [];
+    const zip = new Zip((err, data) => {
+      if (err) throw err;
+      parts.push(data);
+    });
+    const entry = new ZipDeflate("COTAHIST_D04122026.TXT", { level: 0 });
+    zip.add(entry);
+    entry.push(latin1(text), true);
+    zip.end();
+    const bytes = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+    let o = 0;
+    for (const p of parts) {
+      bytes.set(p, o);
+      o += p.length;
+    }
+    const r = await downloadAndParse("X.ZIP", {}, { fetchImpl: chunkedFetch(bytes, 64) });
+    expect(r.status).toBe("ok");
+    if (r.status === "ok") {
+      expect(isComplete(r.result)).toBe(true);
+      expect(r.result.quotes[0]!.shortName).toBe("BR" + marker);
+    }
   });
 
   it("reports a zip without a TXT file", async () => {
