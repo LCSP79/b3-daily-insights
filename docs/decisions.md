@@ -4,6 +4,19 @@ Short records of choices that shape the build. Newest first.
 
 ---
 
+## 2026-12-05 — Phase 1 core-logic choices
+
+- **Core logic lives in `src/core/`** as pure functions with no Next.js, database or network dependencies, so it is tested without fakes of infrastructure. Phase 2 adds thin adapters (download, MongoDB) around it.
+- **Average price excludes fees by default** to match what XP shows (verified: BBAS3 R$ 15,85 is the plain average of four buys although the note had costs). Fees are tracked per position, and `includeFeesInCost` gives the Receita Federal view for a future tax report.
+- **Raw prices are stored as traded; adjusted prices are computed.** Backward adjustment: cash distributions use `1 − amount / previous close`; splits use `1 / ratio`. Price-only (splits only) and total-return (splits + cash) series come from the same function.
+- **COTAHIST scope:** BDI 02 (standard lot), 12 (FIIs) and 14 (investment certificates, where ETFs appear with a "CI" specification), spot market 010 only. Fractional, options and forwards are dropped. The BDI 14 / ETF mapping and Fiagro codes must be confirmed against a real file in Phase 2.
+- **Trading calendar is rule-based** (Easter-derived and fixed national holidays, 24 and 31 Dec, São Paulo holidays only before 2022, 20 Nov national from 2024) and checked against B3's circulars for 2026 (14 weekday closures) and 2027 (12). Unscheduled closures go in `EXTRA_CLOSURES`. Historical gaps don't matter much: the COTAHIST files themselves say which days traded.
+- **Data-com is shown as the trading day before the ex-date.**
+- **Insights describe facts only** and never tell the owner to buy or sell (a test enforces this). Every email ends with the "não é recomendação de investimento" line.
+- **Buy screen:** a pluggable rule engine with a placeholder set named "regras provisórias". Its output is always labelled provisional until the owner approves real rules. Candidates with missing data are skipped, not failed; assets already held are excluded.
+
+---
+
 ## 2026-12-05 — Scheduler: Cloudflare cron → Vercel endpoint; GitHub Actions for heavy jobs
 
 **Context.** The daily job must run every trading day after B3 publishes the session file (`COTAHIST_DDDMMAAAA.ZIP`). The exact publish time is not yet measured, so the job needs to retry (e.g. hourly) until the file appears or a cutoff passes. There is also a one-off 10-year backfill and weekly CVM zip downloads that are much heavier.
