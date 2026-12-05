@@ -608,3 +608,7 @@ table.sortable th .sort-mark {
   font-weight: 500;
   text-decoration: underline;
 }
+
+table tr.sub.total td {
+  border-bottom: 2px solid var(--viz-axis);
+}

@@ -29,16 +29,16 @@ type Key =
 
 const COLUMNS: { key: Key; label: string; numeric: boolean }[] = [
   { key: "ticker", label: "Ativo", numeric: false },
-  { key: "quantity", label: "Quantidade", numeric: true },
+  { key: "quantity", label: "Qtd.", numeric: true },
   { key: "avgCost", label: "Preço médio", numeric: true },
   { key: "close", label: "Preço", numeric: true },
   { key: "dayChangePct", label: "No dia", numeric: true },
   { key: "marketValue", label: "Valor", numeric: true },
   { key: "pnl", label: "Resultado", numeric: true },
-  { key: "pnlPct", label: "Resultado %", numeric: true },
+  { key: "pnlPct", label: "Result. %", numeric: true },
   { key: "incomeReceived", label: "Proventos", numeric: true },
-  { key: "totalReturn", label: "Com proventos", numeric: true },
-  { key: "totalReturnPct", label: "Com proventos %", numeric: true },
+  { key: "totalReturn", label: "C/ proventos", numeric: true },
+  { key: "totalReturnPct", label: "C/ prov. %", numeric: true },
   { key: "weight", label: "Peso", numeric: true },
 ];
 
@@ -73,6 +73,7 @@ export function HoldingsTable({ rows, classes }: Props) {
   const toggleClass = (c: string) =>
     setSelected((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]));
   const total = visible.reduce((s, r) => s + r.marketValue, 0);
+  const visibleCost = visible.reduce((s, r) => s + r.costBasis, 0);
   const weightOf = (r: PositionRow) => (total > 0 ? r.marketValue / total : 0);
 
   const sorted = useMemo(() => {
@@ -159,6 +160,27 @@ export function HoldingsTable({ rows, classes }: Props) {
             </tr>
           </thead>
           <tbody>
+            {!sort && groups.length > 1 ? (
+              <GroupRows
+                total
+                label={
+                  selected.length
+                    ? `Total: ${classes
+                        .filter((c) => selected.includes(c))
+                        .map(classLabel)
+                        .join(" + ")}`
+                    : "Total"
+                }
+                rows={[]}
+                value={total}
+                pnl={total - visibleCost}
+                pnlPct={visibleCost > 0 ? (total - visibleCost) / visibleCost : null}
+                income={visible.reduce((s, r) => s + r.incomeReceived, 0)}
+                cost={visibleCost}
+                weight={total > 0 ? 1 : 0}
+                weightOf={weightOf}
+              />
+            ) : null}
             {groups.map((g) => {
               const value = g.rows.reduce((s, r) => s + r.marketValue, 0);
               const cost = g.rows.reduce((s, r) => s + r.costBasis, 0);
@@ -191,15 +213,18 @@ export function HoldingsTable({ rows, classes }: Props) {
         </table>
       </div>
       <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-        &quot;Com proventos&quot; soma ao resultado os proventos com data-com desde a compra, pagos
-        ou a receber (brutos). Marque um ou mais tipos (clique de novo para desmarcar). Peso em
-        relação ao que está filtrado. Clique no título de uma coluna para ordenar.
+        &quot;Com proventos&quot; somaquot;C/ proventos&quot;Com proventos&quot; somaquot; soma ao
+        resultado os proventos com data-com desde a compra, pagos ou a receber (brutos). Marque um
+        ou mais tipos (clique de novo para desmarcar). Peso em relação ao que está filtrado. Clique
+        no título de uma coluna para ordenar.
       </p>
     </>
   );
 }
 
 function GroupRows(props: {
+  /** Grand-total row for everything selected. */
+  total?: boolean;
   label: string;
   rows: PositionRow[];
   value: number;
@@ -212,7 +237,7 @@ function GroupRows(props: {
 }) {
   return (
     <>
-      <tr className="sub">
+      <tr className={props.total ? "sub total" : "sub"}>
         <td colSpan={5}>{props.label}</td>
         <td className="n">{formatBRL(props.value)}</td>
         <td className={`n ${sign(props.pnl)}`}>{formatSignedBRL(props.pnl)}</td>
