@@ -32,6 +32,11 @@ export interface DipMetrics {
   monthsPaid12: number | null;
   /** FIIs: last rendimento ÷ average of the last 12 months (1 = no cut). */
   lastVsAverage: number | null;
+  /**
+   * Stocks: Bazin ceiling price (average cash per share of the last 5 closed
+   * years ÷ 6%), in today's share basis. Null without the long history.
+   */
+  bazinCeiling: number | null;
   dividendYield12m: number | null;
   return3m: number | null;
   return6m: number | null;
@@ -123,6 +128,13 @@ export const DIP_RULES: DipRule[] = [
     why: (m) => `DY ${pct(m.dividendYield12m ?? 0)}`,
   },
   {
+    id: "below-bazin",
+    kinds: STOCKS,
+    label: "Preço abaixo do preço teto de Bazin (média de proventos de 5 anos ÷ 6%)",
+    test: (m) => (m.bazinCeiling === null ? null : m.close < m.bazinCeiling),
+    why: (m) => `preço ${pct(m.close / (m.bazinCeiling ?? m.close) - 1)} acima do teto de Bazin`,
+  },
+  {
     id: "fii-paid-12",
     kinds: ["fii"],
     label: "FIIs: pagou rendimento em todos os últimos 12 meses",
@@ -190,8 +202,13 @@ export function evaluateDip(m: DipMetrics, today: string): DipResult {
     missing,
     failedIds,
     missingIds,
-    // Bigger fall and higher yield first; health joins the score when CVM data arrives.
-    score: -(m.drawdown52w ?? 0) + (m.dividendYield12m ?? 0),
+    // Stocks (owner's choice, 06/12/2026): margin to the Bazin ceiling plus
+    // the fall. FIIs: fall plus DY 12m. Health joins when CVM data arrives.
+    score:
+      m.kind === "fii"
+        ? -(m.drawdown52w ?? 0) + (m.dividendYield12m ?? 0)
+        : -(m.drawdown52w ?? 0) +
+          (m.bazinCeiling !== null && m.close > 0 ? m.bazinCeiling / m.close - 1 : 0),
     specificFall,
   };
 }

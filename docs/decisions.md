@@ -92,3 +92,7 @@ B3's company "supplement" keeps only about 12 months of cash distributions (prob
 - Old per-share amounts and prices are brought to today's share basis using the ticker's own splits, reverse splits and bonuses (the B3 supplement keeps those for decades). Without this, BBAS3's 2:1 split in 2024 doubled the 5-year average and the Bazin price.
 - Year-end prices are the last session found in December (B3 skips the last business day of the year, so a fixed date missed 2022 and 2023).
 - B3's long list sometimes shows two identical rows for one date (CEMIG, Grendene). They are kept, as B3 publishes them.
+
+## Bazin ceiling is a rule and drives the stock ranking (2026-12-06)
+
+Owner's choice: stocks must trade below Décio Bazin's ceiling price (average cash per share of the last 5 closed years ÷ 6%, in today's share basis). Stock score = margin to the ceiling + fall from the 52-week high; FIIs keep fall + DY 12m.

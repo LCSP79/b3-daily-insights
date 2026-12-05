@@ -259,7 +259,10 @@ function buildColumns(dyYears: number[]): Column[] {
     },
   ];
   const at = BASE_COLUMNS.findIndex((c) => c.key === "dividendYield12m") + 1;
-  return [...BASE_COLUMNS.slice(0, at), ...years, ...bazin, ...BASE_COLUMNS.slice(at)];
+  const [dyAvg5, ...ceiling] = bazin;
+  const base = [...BASE_COLUMNS.slice(0, at), ...years, dyAvg5!, ...BASE_COLUMNS.slice(at)];
+  const afterPrice = base.findIndex((c) => c.key === "close") + 1;
+  return [...base.slice(0, afterPrice), ...ceiling, ...base.slice(afterPrice)];
 }
 
 function sortRows(rows: OpportunityRow[], col: Column | null, dir: 1 | -1) {
@@ -297,7 +300,13 @@ function subscribeHidden(onChange: () => void) {
   };
 }
 
-function writeHidden(key: string, next: string[]) {
+/** The owner's column layout: hidden columns and, when moved, the order. */
+interface Layout {
+  hidden: string[];
+  order: string[];
+}
+
+function writeLayout(key: string, next: Layout) {
   try {
     localStorage.setItem(key, JSON.stringify(next));
   } catch {
@@ -315,13 +324,29 @@ function hasSaved(key: string): boolean {
   }
 }
 
-function parseHidden(raw: string): string[] {
+const strings = (v: unknown) =>
+  Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+
+/** Reads the saved layout; an older save was just the list of hidden columns. */
+function parseLayout(raw: string): Layout {
   try {
     const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+    if (Array.isArray(v)) return { hidden: strings(v), order: [] };
+    const o = (v ?? {}) as { hidden?: unknown; order?: unknown };
+    return { hidden: strings(o.hidden), order: strings(o.order) };
   } catch {
-    return [];
+    return { hidden: [], order: [] };
   }
+}
+
+/** Columns in the owner's order; new columns keep their default place at the end. */
+function arrange<T extends { key: string }>(columns: T[], order: string[]): T[] {
+  if (order.length === 0) return columns;
+  const byKey = new Map(columns.map((c) => [c.key, c]));
+  const known = order.filter((k) => byKey.has(k));
+  const rest = columns.filter((c) => !known.includes(c.key)).map((c) => c.key);
+  const keys = ["ticker", ...[...known, ...rest].filter((k) => k !== "ticker")];
+  return keys.map((k) => byKey.get(k)!);
 }
 
 /**
@@ -346,19 +371,35 @@ export function OpportunitiesTable({
   const COLUMNS = useMemo(() => buildColumns(dyYears), [dyYears]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "rank", dir: 1 });
   const [kinds, setKinds] = useState<string[]>([]);
-  const fallback = JSON.stringify(defaultHidden);
+  const fallback = JSON.stringify({ hidden: defaultHidden, order: [] });
   const raw = useSyncExternalStore(
     subscribeHidden,
-    () => {
-      const v = readHidden(storageKey);
-      return v === "[]" && !hasSaved(storageKey) ? fallback : v;
-    },
+    () => (hasSaved(storageKey) ? readHidden(storageKey) : fallback),
     () => fallback,
   );
-  const hidden = parseHidden(raw);
-  const saveHidden = (next: string[]) => writeHidden(storageKey, next);
+  const layout = parseLayout(raw);
+  const hidden = layout.hidden;
+  const ordered = arrange(COLUMNS, layout.order);
+  const saveHidden = (next: string[]) => writeLayout(storageKey, { ...layout, hidden: next });
+  const saveOrder = (keys: string[]) => writeLayout(storageKey, { ...layout, order: keys });
+  /** Move `key` to `target`'s place (drag and drop), or one step with ↑/↓. */
+  const moveTo = (key: string, target: string) => {
+    if (key === target || key === "ticker" || target === "ticker") return;
+    const keys = ordered.map((c) => c.key).filter((k) => k !== key);
+    keys.splice(keys.indexOf(target), 0, key);
+    saveOrder(keys);
+  };
+  const step = (key: string, delta: -1 | 1) => {
+    const keys = ordered.map((c) => c.key);
+    const i = keys.indexOf(key);
+    const j = i + delta;
+    if (j < 1 || j >= keys.length) return;
+    [keys[i], keys[j]] = [keys[j]!, keys[i]!];
+    saveOrder(keys);
+  };
+  const [dragging, setDragging] = useState<string | null>(null);
 
-  const columns = COLUMNS.filter((c) => !hidden.includes(c.key));
+  const columns = ordered.filter((c) => !hidden.includes(c.key));
   const available = [...new Set([...allHits, ...allHeld].map((r) => r.kind))].sort(
     (a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b),
   );
@@ -410,25 +451,54 @@ export function OpportunitiesTable({
         <details className="col-chooser">
           <summary>Colunas{hidden.length ? ` (${hidden.length} ocultas)` : ""}</summary>
           <div className="col-chooser-panel">
-            {COLUMNS.filter((c) => c.key !== "ticker").map((c) => (
-              <label key={c.key} className="check">
-                <input
-                  type="checkbox"
-                  checked={!hidden.includes(c.key)}
-                  onChange={() =>
-                    saveHidden(
-                      hidden.includes(c.key)
-                        ? hidden.filter((k) => k !== c.key)
-                        : [...hidden, c.key],
-                    )
-                  }
-                />{" "}
-                {c.label}
-              </label>
-            ))}
-            {hidden.length ? (
-              <button type="button" className="link-button" onClick={() => saveHidden([])}>
-                Mostrar todas
+            <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.75rem" }}>
+              Marque o que aparece. Use ↑ ↓ (ou arraste o título da coluna) para mudar a ordem.
+            </p>
+            {ordered
+              .filter((c) => c.key !== "ticker")
+              .map((c, i, list) => (
+                <div key={c.key} className="col-row">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={!hidden.includes(c.key)}
+                      onChange={() =>
+                        saveHidden(
+                          hidden.includes(c.key)
+                            ? hidden.filter((k) => k !== c.key)
+                            : [...hidden, c.key],
+                        )
+                      }
+                    />{" "}
+                    {c.label}
+                  </label>
+                  <span className="col-move">
+                    <button
+                      type="button"
+                      aria-label={`Mover ${c.label} para cima`}
+                      disabled={i === 0}
+                      onClick={() => step(c.key, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Mover ${c.label} para baixo`}
+                      disabled={i === list.length - 1}
+                      onClick={() => step(c.key, 1)}
+                    >
+                      ↓
+                    </button>
+                  </span>
+                </div>
+              ))}
+            {hidden.length || layout.order.length ? (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => writeLayout(storageKey, { hidden: defaultHidden, order: [] })}
+              >
+                Restaurar padrão
               </button>
             ) : null}
           </div>
@@ -441,11 +511,28 @@ export function OpportunitiesTable({
               {columns.map((c) => (
                 <th
                   key={c.key}
-                  className={c.numeric ? "n" : undefined}
                   aria-sort={
                     sort.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"
                   }
                   title={c.title}
+                  draggable={c.key !== "ticker"}
+                  onDragStart={(e) => {
+                    setDragging(c.key);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(e) => {
+                    if (dragging && dragging !== c.key) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragging) moveTo(dragging, c.key);
+                    setDragging(null);
+                  }}
+                  onDragEnd={() => setDragging(null)}
+                  className={
+                    [c.numeric ? "n" : "", dragging === c.key ? "dragging" : ""].join(" ").trim() ||
+                    undefined
+                  }
                 >
                   <button type="button" onClick={() => toggle(c)}>
                     {c.label}

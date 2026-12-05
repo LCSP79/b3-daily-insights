@@ -139,8 +139,9 @@ async function Oportunidades() {
             ))}
           </ul>
           <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.75rem 0 0" }}>
-            Ordem: maior queda mais maior DY primeiro. &quot;vs BOVA11&quot; marca quando a queda
-            foi bem pior que a do mercado — não exclui, mas pede mais cuidado.
+            Ordem — ações: margem até o preço teto de Bazin + queda da máxima; FIIs: queda + DY 12m.
+            Exemplo: queda de 30% e preço 20% abaixo do teto = nota 0,50. &quot;vs BOVA11&quot;
+            marca quando a queda foi bem pior que a do mercado — não exclui, mas pede mais cuidado.
           </p>
         </section>
         <section className="card" style={{ gridColumn: "1 / -1" }}>

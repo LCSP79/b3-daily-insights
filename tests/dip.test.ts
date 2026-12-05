@@ -21,6 +21,7 @@ const base: DipMetrics = {
   yearsWithProventos: 5,
   monthsPaid12: null,
   lastVsAverage: null,
+  bazinCeiling: 15,
   dividendYield12m: 0.08,
   return3m: -0.2,
   return6m: -0.25,
@@ -35,7 +36,7 @@ describe("buy-the-dip rules", () => {
     expect(r.passes).toBe(true);
     expect(r.failed).toEqual([]);
     expect(r.specificFall).toBe(true); // -30% vs BOVA11 -5%
-    expect(r.score).toBeCloseTo(0.38, 9);
+    expect(r.score).toBeCloseTo(0.3 + 0.5, 9); // fall + margin to the Bazin ceiling
   });
 
   it("explains every failure in plain words", () => {
@@ -62,6 +63,12 @@ describe("buy-the-dip rules", () => {
       "proventos em 2 de 5 anos",
       "DY 3,0%",
     ]);
+  });
+
+  it("requires the price below the Bazin ceiling for stocks", () => {
+    const r = evaluateDip({ ...base, bazinCeiling: 8 }, today);
+    expect(r.failed).toEqual(["preço 25,0% acima do teto de Bazin"]);
+    expect(evaluateDip({ ...base, bazinCeiling: null }, today).missing).toHaveLength(1);
   });
 
   it("does not pass with missing data, and says which rule lacked it", () => {

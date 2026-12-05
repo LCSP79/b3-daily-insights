@@ -245,10 +245,25 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       range && bench.length ? periodReturn(bench, range.highDate, sessionDate) : null;
     const close = raw.at(-1)?.close ?? 0;
 
+    // Bazin ceiling from the long history, in today's share basis.
+    const avgCash5 = longCash
+      ? historyYields({
+          cash: longCash,
+          shareEvents: supplement.filter(
+            (e): e is Extract<CorporateEvent, { kind: "split" | "reverse_split" | "bonus" }> =>
+              e.kind !== "cash",
+          ),
+          years: [],
+          yearEnds: [],
+          close,
+          thisYear,
+        }).avgCash5
+      : null;
     const m: DipMetrics = {
       ticker: t,
       kind: a.kind as DipKind,
       close,
+      bazinCeiling: avgCash5 === null ? null : avgCash5 / BAZIN_YIELD,
       avgVolume20d: avgVolume.get(t) ?? null,
       listedSince: a.firstSeen ?? null,
       inRecovery: a.bdi ? RECOVERY_BDI.has(a.bdi) : null,
@@ -295,8 +310,8 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       name: a.name?.trim() ?? "",
       held: held.has(t),
       dyByYear: [],
-      avgCash5: null,
-      bazinCeiling: null,
+      avgCash5,
+      bazinCeiling: m.bazinCeiling,
     });
   }
 
@@ -415,6 +430,9 @@ export async function dipScreenForDigest(db: Db, sessionDate: string): Promise<S
           : []),
         ...(x.metrics.dividendYield12m !== null
           ? [`DY 12m ${pct(x.metrics.dividendYield12m)}`]
+          : []),
+        ...(x.metrics.bazinCeiling !== null && x.metrics.close > 0
+          ? [`${pct(1 - x.metrics.close / x.metrics.bazinCeiling)} abaixo do teto de Bazin`]
           : []),
         ...(x.specificFall ? ["caiu bem mais que o BOVA11"] : []),
         ...(x.held ? ["já na carteira"] : []),
