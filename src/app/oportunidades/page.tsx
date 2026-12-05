@@ -6,7 +6,7 @@ import { formatDate } from "@/core/format";
 import { DISCLAIMER } from "@/core/digest";
 import { PROVISIONAL_RULES, runScreen } from "@/core/screen";
 import { performanceFor, screenCandidates } from "@/server/jobs";
-import { latestQuoteDate, loadTransactions } from "@/server/store";
+import { getAssetNames, latestQuoteDate, loadTransactions } from "@/server/store";
 import { computePositions, openPositions } from "@/core/positions";
 import { OpportunitiesTable, type OpportunityRow } from "./OpportunitiesTable";
 import { Nav } from "@/components/Nav";
@@ -46,11 +46,16 @@ async function Oportunidades() {
     result.hits.map((h) => h.ticker),
     last,
   );
+  const names = await getAssetNames(
+    db,
+    result.hits.map((h) => h.ticker),
+  );
   const rows: OpportunityRow[] = result.hits.map((h, i) => {
     const c = byTicker.get(h.ticker);
     const p = perf.get(h.ticker);
     return {
       ticker: h.ticker,
+      name: names.get(h.ticker) ?? "",
       kind: h.kind,
       close: h.close,
       rank: i + 1,

@@ -669,3 +669,12 @@ export async function latestQuoteDate(db: Db): Promise<string | null> {
     .next();
   return d ? dateToIso(d.date) : null;
 }
+
+/** Short company/fund names from B3's quote files (e.g. "PETROBRAS"), by ticker. */
+export async function getAssetNames(db: Db, tickers: readonly string[]) {
+  const docs = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find({ _id: { $in: [...tickers] } }, { projection: { name: 1 } })
+    .toArray();
+  return new Map(docs.map((d) => [d._id, d.name?.trim() ?? ""]));
+}

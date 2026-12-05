@@ -6,6 +6,8 @@ import { classLabel, formatBRL, formatSignedPct, formatPct } from "@/core/format
 
 export interface OpportunityRow {
   ticker: string;
+  /** Short name from B3 (e.g. "PETROBRAS"). */
+  name: string;
   kind: string;
   close: number;
   /** Position in the screen's own ranking (1 = best). */
@@ -24,6 +26,7 @@ type Key = Exclude<keyof OpportunityRow, "held">;
 const COLUMNS: { key: Key; label: string; numeric: boolean; title?: string }[] = [
   { key: "rank", label: "#", numeric: true, title: "Ordem do filtro" },
   { key: "ticker", label: "Ativo", numeric: false },
+  { key: "name", label: "Empresa", numeric: false },
   { key: "kind", label: "Tipo", numeric: false },
   { key: "close", label: "Preço", numeric: true },
   { key: "return3m", label: "3 meses", numeric: true },
@@ -59,6 +62,8 @@ function cell(row: OpportunityRow, key: Key) {
           {row.held ? <span className="muted"> · na carteira</span> : null}
         </>
       );
+    case "name":
+      return row.name || "—";
     case "kind":
       return classLabel(row.kind);
     case "close":
