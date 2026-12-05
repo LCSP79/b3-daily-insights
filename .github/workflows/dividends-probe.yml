@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "scripts/probe-dividends.ts"
+      - "scripts/probe-crypto.ts"
       - ".github/workflows/dividends-probe.yml"
   workflow_dispatch:
 
@@ -22,4 +23,4 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/probe-dividends.ts
+      - run: npx tsx scripts/probe-crypto.ts
