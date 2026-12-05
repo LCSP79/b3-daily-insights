@@ -23,6 +23,8 @@ type Key =
   | "pnl"
   | "pnlPct"
   | "incomeReceived"
+  | "totalReturn"
+  | "totalReturnPct"
   | "weight";
 
 const COLUMNS: { key: Key; label: string; numeric: boolean }[] = [
@@ -35,8 +37,17 @@ const COLUMNS: { key: Key; label: string; numeric: boolean }[] = [
   { key: "pnl", label: "Resultado", numeric: true },
   { key: "pnlPct", label: "Resultado %", numeric: true },
   { key: "incomeReceived", label: "Proventos", numeric: true },
+  { key: "totalReturn", label: "Com proventos", numeric: true },
+  { key: "totalReturnPct", label: "Com proventos %", numeric: true },
   { key: "weight", label: "Peso", numeric: true },
 ];
+
+/** Price result plus proventos received, in R$ and over the cost. */
+const totalReturn = (r: PositionRow) => (r.pnl === null ? null : r.pnl + r.incomeReceived);
+const totalReturnPct = (r: PositionRow) => {
+  const t = totalReturn(r);
+  return t === null || r.costBasis <= 0 ? null : t / r.costBasis;
+};
 
 const sign = (v: number | null) => (v === null || v === 0 ? "" : v > 0 ? "up" : "down");
 
@@ -66,7 +77,14 @@ export function HoldingsTable({ rows, classes }: Props) {
 
   const sorted = useMemo(() => {
     if (!sort) return visible;
-    const val = (r: PositionRow) => (sort.key === "weight" ? r.marketValue : r[sort.key]);
+    const val = (r: PositionRow) =>
+      sort.key === "weight"
+        ? r.marketValue
+        : sort.key === "totalReturn"
+          ? totalReturn(r)
+          : sort.key === "totalReturnPct"
+            ? totalReturnPct(r)
+            : r[sort.key];
     return [...visible].sort((a, b) => {
       const x = val(a);
       const y = val(b);
@@ -163,6 +181,7 @@ export function HoldingsTable({ rows, classes }: Props) {
                   pnl={pnl}
                   pnlPct={cost > 0 ? pnl / cost : null}
                   income={g.rows.reduce((s, r) => s + r.incomeReceived, 0)}
+                  cost={cost}
                   weight={total > 0 ? value / total : 0}
                   weightOf={weightOf}
                 />
@@ -172,8 +191,9 @@ export function HoldingsTable({ rows, classes }: Props) {
         </table>
       </div>
       <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-        Marque um ou mais tipos (clique de novo para desmarcar). Peso em relação ao que está
-        filtrado. Clique no título de uma coluna para ordenar.
+        &quot;Com proventos&quot; soma ao resultado os proventos com data-com desde a compra, pagos
+        ou a receber (brutos). Marque um ou mais tipos (clique de novo para desmarcar). Peso em
+        relação ao que está filtrado. Clique no título de uma coluna para ordenar.
       </p>
     </>
   );
@@ -186,6 +206,7 @@ function GroupRows(props: {
   pnl: number;
   pnlPct: number | null;
   income: number;
+  cost: number;
   weight: number;
   weightOf: (r: PositionRow) => number;
 }) {
@@ -199,6 +220,12 @@ function GroupRows(props: {
           {props.pnlPct !== null ? formatSignedPct(props.pnlPct) : "—"}
         </td>
         <td className="n">{props.income > 0 ? formatBRL(props.income) : "—"}</td>
+        <td className={`n ${sign(props.pnl + props.income)}`}>
+          {formatSignedBRL(props.pnl + props.income)}
+        </td>
+        <td className={`n ${sign(props.pnl + props.income)}`}>
+          {props.cost > 0 ? formatSignedPct((props.pnl + props.income) / props.cost) : "—"}
+        </td>
         <td className="n">{formatPct(props.weight)}</td>
       </tr>
       {props.rows.map((r) => (
@@ -223,6 +250,12 @@ function GroupRows(props: {
             {r.pnlPct !== null ? formatSignedPct(r.pnlPct) : "—"}
           </td>
           <td className="n">{r.incomeReceived > 0 ? formatBRL(r.incomeReceived) : "—"}</td>
+          <td className={`n ${sign(totalReturn(r))}`}>
+            {totalReturn(r) !== null ? formatSignedBRL(totalReturn(r)!) : "—"}
+          </td>
+          <td className={`n ${sign(totalReturnPct(r))}`}>
+            {totalReturnPct(r) !== null ? formatSignedPct(totalReturnPct(r)!) : "—"}
+          </td>
           <td className="n">{formatPct(props.weightOf(r))}</td>
         </tr>
       ))}
