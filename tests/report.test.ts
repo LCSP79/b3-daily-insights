@@ -63,6 +63,16 @@ describe("buildDailyPosition", () => {
     expect(r.missingPrices).toEqual(["GOLD11"]);
   });
 
+  it("reports the day change as unknown when there is no previous close", () => {
+    const noPrev = new Map<string, Quote>(
+      [...quotes].map(([t, q]) => [t, { date: q.date, close: q.close }]),
+    );
+    const r4 = buildDailyPosition({ sessionDate: session, positions, quotes: noPrev });
+    expect(r4.total.dayChangeValue).toBeNull();
+    expect(r4.total.dayChangePct).toBeNull();
+    expect(r4.rows.every((x) => x.dayChangePct === null)).toBe(true);
+  });
+
   it("falls back to cost when there is no price at all", () => {
     const r2 = buildDailyPosition({ sessionDate: session, positions, quotes: new Map() });
     expect(r2.total.marketValue).toBeCloseTo(r2.total.costBasis, 6);

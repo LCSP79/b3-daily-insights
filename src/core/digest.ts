@@ -40,9 +40,9 @@ export function renderDigestText(d: Digest): string {
   lines.push(
     `Total: ${formatBRL(p.total.marketValue)} | Resultado: ${formatSignedBRL(p.total.pnl)}` +
       (p.total.pnlPct !== null ? ` (${formatSignedPct(p.total.pnlPct)})` : "") +
-      (p.total.dayChangePct !== null
+      (p.total.dayChangePct !== null && p.total.dayChangeValue !== null
         ? ` | No dia: ${formatSignedBRL(p.total.dayChangeValue)} (${formatSignedPct(p.total.dayChangePct)})`
-        : ""),
+        : " | No dia: sem cotação do pregão anterior para comparar"),
     "",
   );
 
@@ -78,7 +78,13 @@ export function renderDigestText(d: Digest): string {
     for (const l of d.screen.ruleLabels) lines.push(`  • ${l}`);
     lines.push("");
   }
-  if (d.screen.hits.length === 0) lines.push("Nenhum ativo passou nos critérios hoje.");
+  if (d.screen.hits.length === 0) {
+    lines.push(
+      d.screen.skipped > 0
+        ? `Nenhum ativo passou nos critérios hoje. Ainda faltam dados de proventos de ${d.screen.skipped} ativos; eles são carregados aos poucos, um lote por dia.`
+        : "Nenhum ativo passou nos critérios hoje.",
+    );
+  }
   for (const h of d.screen.hits) {
     lines.push(
       `- ${h.ticker} a ${formatBRL(h.close)}${h.reasons.length ? `: ${h.reasons.join(", ")}` : ""}`,

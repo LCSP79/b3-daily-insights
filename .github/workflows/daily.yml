@@ -1,0 +1,55 @@
+name: Daily digest
+
+# Calls the app's daily job a few times each B3 morning in Sydney. The job is
+# idempotent: it waits while B3 hasn't published the session file, sends the
+# email once per session, and then does nothing. The last attempt passes
+# final=1 so a session still unpublished by then fails the run, and GitHub
+# emails the repo owner.
+#
+# Needs (repo Settings → Secrets and variables → Actions):
+#   secret   JOB_SECRET  same value as in Vercel
+#   variable APP_URL     production URL, e.g. https://b3-daily-insights.vercel.app
+#
+# Times are UTC. B3 closes 18:00 in São Paulo (21:00 UTC); the daily file
+# usually appears in the evening there, i.e. Sydney morning.
+on:
+  schedule:
+    - cron: "47 22,23 * * 1-5" # Mon–Fri evening São Paulo
+    - cron: "47 0,1,2 * * 2-6" # Tue–Sat
+    - cron: "47 3 * * 2-6" # final attempt (~14:47 Sydney in summer)
+  workflow_dispatch:
+    inputs:
+      final:
+        description: "Treat as the last attempt (fail if B3 hasn't published)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-digest
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Call /api/jobs/daily
+        env:
+          JOB_SECRET: ${{ secrets.JOB_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+          FINAL: ${{ (github.event.schedule == '47 3 * * 2-6' || inputs.final) && '1' || '0' }}
+        run: |
+          if [ -z "$JOB_SECRET" ] || [ -z "$APP_URL" ]; then
+            echo "JOB_SECRET secret or APP_URL variable is not set" >&2
+            exit 1
+          fi
+          code=$(curl -sS -o body.json -w "%{http_code}" --max-time 320 \
+            -X POST -H "Authorization: Bearer $JOB_SECRET" \
+            "$APP_URL/api/jobs/daily?final=$FINAL")
+          echo "HTTP $code"
+          cat body.json
+          echo
+          test "$code" = "200"

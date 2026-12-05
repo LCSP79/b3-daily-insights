@@ -1,0 +1,263 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { zipSync } from "fflate";
+import { MongoClient, type Db } from "mongodb";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  buildDigest,
+  refreshTickers,
+  refreshNextBatch,
+  importTransactionsCsv,
+  ingestDay,
+  ingestYear,
+  runDaily,
+  sendDigest,
+} from "@/server/jobs";
+import { displayStatus, issuerCoverage, recentRuns, storageStats } from "@/server/store";
+import type { SendEmail } from "@/server/email";
+import { closeCandleStart, ingestCrypto } from "@/server/crypto";
+import { renderDigestText } from "@/core/digest";
+import { cotahistFile, SEED_PRICES_D1, SEED_PRICES_D2 } from "../fixtures/cotahist";
+
+/**
+ * Runs the jobs against a real MongoDB. In CI a mongo:8 service provides
+ * MONGODB_URI_TEST; locally the suite is skipped when it is not set.
+ */
+const uri = process.env.MONGODB_URI_TEST;
+
+const latin1 = (t: string) => Uint8Array.from(t, (c) => c.charCodeAt(0) & 0xff);
+const zipped = (name: string, text: string) => zipSync({ [name]: latin1(text) });
+
+/** Fake B3: serves fixture files by name, 404 for anything else. */
+function fakeB3(files: Record<string, string>): typeof fetch {
+  return async (input) => {
+    const name = String(input).split("/").pop()!;
+    const text = files[name];
+    if (!text) return new Response("", { status: 404 });
+    return new Response(Buffer.from(zipped(name.replace(".ZIP", ".TXT"), text)), { status: 200 });
+  };
+}
+
+const b3 = fakeB3({
+  "COTAHIST_D03122026.ZIP": cotahistFile([{ date: "20261203", prices: SEED_PRICES_D1 }]),
+  "COTAHIST_D04122026.ZIP": cotahistFile([{ date: "20261204", prices: SEED_PRICES_D2 }]),
+  "COTAHIST_A2025.ZIP": cotahistFile([
+    { date: "20250102", prices: { BBAS3: 27.0, PETR4: 36.0 } },
+    { date: "20250103", prices: { BBAS3: 27.5, PETR4: 36.5 } },
+  ]),
+});
+
+/** Fake B3 company/fund pages: TRXF pays R$ 0,93 monthly; everyone else has nothing. */
+const fakeEvents: typeof fetch = async (input) => {
+  const url = String(input);
+  const params = JSON.parse(Buffer.from(url.split("/").pop()!, "base64").toString());
+  const code = params.identifierFund ?? params.issuingCompany;
+  if (code === "TRXF") {
+    const body = {
+      code: "TRXF",
+      cashDividends: [
+        {
+          isinCode: "BRTRXFCTF003",
+          rate: "0,93000000000",
+          label: "RENDIMENTO",
+          lastDatePrior: "30/11/2026",
+          paymentDate: "14/12/2026",
+        },
+        {
+          isinCode: "BRTRXFCTF003",
+          rate: "0,93000000000",
+          label: "RENDIMENTO",
+          lastDatePrior: "30/10/2026",
+          paymentDate: "16/11/2026",
+        },
+        {
+          isinCode: "BRTRXFCTF003",
+          rate: "0,90000000000",
+          label: "RENDIMENTO",
+          lastDatePrior: "07/12/2026",
+          paymentDate: "15/12/2026",
+        },
+      ],
+      stockDividends: [],
+    };
+    return new Response(JSON.stringify(JSON.stringify(body)), { status: 200 });
+  }
+  return new Response('""', { status: 200 });
+};
+
+/** Fake Binance: a close candle for any symbol/date asked. */
+const fakeBinance: typeof fetch = async (input) => {
+  const url = new URL(String(input));
+  const start = Number(url.searchParams.get("startTime"));
+  const price = url.searchParams.get("symbol") === "BTCBRL" ? "276679.00" : "8653.94";
+  return new Response(
+    JSON.stringify([[start, price, price, price, price, "1", start + 3599999, "1000", 10]]),
+    {
+      status: 200,
+    },
+  );
+};
+
+const sent: { to: string; subject: string; text: string }[] = [];
+const fakeSend: SendEmail = async (msg) => {
+  sent.push(msg);
+  return { ok: true, id: `fake-${sent.length}` };
+};
+
+describe.skipIf(!uri)("jobs against MongoDB", () => {
+  let client: MongoClient;
+  let db: Db;
+
+  beforeAll(async () => {
+    client = await new MongoClient(uri!).connect();
+    db = client.db(`b3_test_${Date.now()}`);
+  });
+
+  afterAll(async () => {
+    await db?.dropDatabase();
+    await client?.close();
+  });
+
+  it("ingests a day and is idempotent", async () => {
+    const r1 = await ingestDay(db, "2026-12-03", { download: { fetchImpl: b3 } });
+    expect(r1).toEqual({ status: "ok", date: "2026-12-03", rows: 23 });
+    expect(await ingestDay(db, "2026-12-03", { download: { fetchImpl: b3 } })).toMatchObject({
+      status: "already",
+    });
+    const forced = await ingestDay(db, "2026-12-03", { force: true, download: { fetchImpl: b3 } });
+    expect(forced).toMatchObject({ status: "ok", rows: 23 });
+    expect(await db.collection("quotes").countDocuments({})).toBe(23);
+  });
+
+  it("reports unpublished files and non-trading days", async () => {
+    expect(await ingestDay(db, "2026-12-07", { download: { fetchImpl: b3 } })).toEqual({
+      status: "not_published",
+      date: "2026-12-07",
+    });
+    expect((await ingestDay(db, "2026-12-05")).status).toBe("not_trading_day");
+  });
+
+  it("loads a year and marks its days as ingested", async () => {
+    const r = await ingestYear(db, 2025, { download: { fetchImpl: b3 } });
+    expect(r).toMatchObject({ status: "ok", rows: 4, days: 2 });
+    expect(await ingestDay(db, "2025-01-03", { download: { fetchImpl: b3 } })).toMatchObject({
+      status: "already",
+    });
+  });
+
+  it("imports the seed once, however many times it runs", async () => {
+    const csv = readFileSync(join(process.cwd(), "data/seed/transactions_seed.csv"), "utf8");
+    const first = await importTransactionsCsv(db, csv, "seed");
+    expect(first.status).toBe("ok");
+    expect(first.inserted).toBe(54);
+    expect(first.pending).toHaveLength(0);
+    const again = await importTransactionsCsv(db, csv, "seed");
+    expect(again).toMatchObject({ inserted: 0, existing: 54 });
+  });
+
+  it("fetches proventos for holdings and in rotating batches", async () => {
+    const held = await refreshTickers(db, ["TRXF11", "BBAS3", "GOLD11"], {
+      fetchImpl: fakeEvents,
+      delayMs: 0,
+    });
+    // GOLD11 is an ETF and is skipped; BBAS has no events in the fake.
+    expect(held).toMatchObject({ ok: 1, empty: 1, events: 3 });
+    const batch = await refreshNextBatch(db, new Date("2026-12-05T00:00:00Z"), 5, {
+      fetchImpl: fakeEvents,
+      delayMs: 0,
+    });
+    expect(batch.batch).toBe(5);
+    const cov = await issuerCoverage(db, "2026-11-05");
+    expect(cov.fetched).toBeGreaterThanOrEqual(7);
+  });
+
+  it("prices crypto at the B3 close and survives a B3 re-ingest", async () => {
+    const r = await ingestCrypto(db, ["BTC", "ETH"], "2026-12-04", { fetchImpl: fakeBinance });
+    expect(r).toEqual({ date: "2026-12-04", saved: ["BTC", "ETH"], missing: [] });
+    expect(closeCandleStart("2026-12-04")).toBe(Date.UTC(2026, 11, 4, 20));
+    await ingestDay(db, "2026-12-04", { force: true, download: { fetchImpl: b3 } });
+    expect(await db.collection("quotes").countDocuments({ ticker: "BTC" })).toBe(2); // 03/12 and 04/12
+  });
+
+  it("builds the digest from the database", async () => {
+    await ingestDay(db, "2026-12-04", { download: { fetchImpl: b3 } });
+    const digest = await buildDigest(db, "2026-12-04");
+    expect(digest.position.rows).toHaveLength(25);
+    expect(digest.position.missingPrices).toEqual([]);
+    const bbas3 = digest.position.rows.find((r) => r.ticker === "BBAS3")!;
+    expect(bbas3.close).toBe(16.35);
+    expect(bbas3.dayChangePct).toBeCloseTo(16.35 / 16 - 1, 10);
+    // TRXF11: 40 units held on the 30/11 data-com (bought 10–13/11); the 30/10 one predates the buys.
+    const trxf = digest.position.rows.find((r) => r.ticker === "TRXF11")!;
+    expect(trxf.incomeReceived).toBeCloseTo(37.2, 10);
+    expect(
+      digest.insights.some((i) => i.rule === "upcoming-ex-date" && i.ticker === "TRXF11"),
+    ).toBe(true);
+    const text = renderDigestText(digest);
+    expect(text).toContain("POSIÇÃO DO DIA — pregão de 04/12/2026");
+    expect(text).toContain("Rendimento de TRXF11: R$ 0,90 por cota/ação, data-com 07/12/2026");
+    expect(text).toContain("RENT3 subiu 6,1% no dia");
+  });
+
+  it("sends the digest once per session", async () => {
+    const digest = await buildDigest(db, "2026-12-04");
+    expect((await sendDigest(db, digest, "owner@example.com", { send: fakeSend })).status).toBe(
+      "sent",
+    );
+    expect((await sendDigest(db, digest, "owner@example.com", { send: fakeSend })).status).toBe(
+      "already_sent",
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toMatch(/^Carteira em 04\/12\/2026: /);
+  });
+
+  it("daily job: waits for B3, then sends, then does nothing", async () => {
+    // Monday 07/12 after the close: file not published yet.
+    const mondayEvening = new Date("2026-12-07T23:00:00Z");
+    expect(
+      await runDaily(db, mondayEvening, "owner@example.com", {
+        download: { fetchImpl: b3 },
+        send: fakeSend,
+        eventsFetch: fakeEvents,
+        cryptoFetch: fakeBinance,
+      }),
+    ).toEqual({
+      status: "waiting_for_b3",
+      session: "2026-12-07",
+    });
+    // Friday's session was already sent above.
+    const saturdayMorningSydney = new Date("2026-12-04T23:00:00Z");
+    expect(
+      await runDaily(db, saturdayMorningSydney, "owner@example.com", {
+        download: { fetchImpl: b3 },
+        send: fakeSend,
+        eventsFetch: fakeEvents,
+        cryptoFetch: fakeBinance,
+      }),
+    ).toEqual({
+      status: "already_sent",
+      session: "2026-12-04",
+    });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("lists recent runs without the per-day markers of yearly loads", async () => {
+    const runs = await recentRuns(db, 50);
+    expect(runs.some((r) => r.message?.startsWith("from yearly"))).toBe(false);
+    expect(runs.some((r) => r._id === "year:2025")).toBe(true);
+  });
+
+  it("shows a run stuck in 'running' for minutes as interrupted", () => {
+    const old = { status: "running" as const, startedAt: new Date(Date.now() - 10 * 60_000) };
+    expect(displayStatus(old)).toBe("interrupted");
+    expect(displayStatus({ ...old, startedAt: new Date() })).toBe("running");
+  });
+
+  it("reports storage use", async () => {
+    const s = await storageStats(db);
+    expect(s.transactions).toBe(54);
+    expect(s.firstQuoteDate).toBe("2025-01-02");
+    expect(s.lastQuoteDate).toBe("2026-12-04");
+    expect(s.totalMB).toBeGreaterThan(0);
+  });
+});

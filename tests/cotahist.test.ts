@@ -24,7 +24,8 @@ describe("parseCotahist", () => {
       origin: "BOVESPA",
       generatedOn: "2026-12-04",
     });
-    expect(result.declaredRecords).toBe(11);
+    // Real files: trailer counts quote records only (9), seen includes header and trailer (11).
+    expect(result.declaredRecords).toBe(9);
     expect(result.seenRecords).toBe(11);
     expect(isComplete(result)).toBe(true);
     expect(result.errors).toEqual([]);
@@ -87,7 +88,7 @@ describe("parseCotahist", () => {
 
   it("reports an incomplete file when the trailer count is wrong", () => {
     const lines = sampleDailyFile().replace(/\r\n$/, "").split("\r\n");
-    lines.splice(2, 1); // drop one quote, trailer still says 11
+    lines.splice(2, 1); // drop one quote, trailer still says 9
     const r = parseCotahist(lines.join("\n"));
     expect(r.seenRecords).toBe(10);
     expect(isComplete(r)).toBe(false);
@@ -130,12 +131,19 @@ describe("parseCotahist", () => {
       "01SHORT",
       badNumber,
       good,
-      trailerRecord("COTAHIST.2026", "20261204", 4),
+      trailerRecord("COTAHIST.2026", "20261204", 3),
     ].join("\n");
     const r = parseCotahist(text);
     expect(r.quotes.map((q) => q.ticker)).toEqual(["VALE3"]);
     expect(r.errors.map((e) => e.line)).toEqual([2, 3]);
   });
+});
+
+it("accepts a trailer that counts header and trailer too (2023 yearly file)", () => {
+  const lines = sampleDailyFile().replace(/\r\n$/, "").split("\r\n");
+  const trailer = lines.at(-1)!;
+  lines[lines.length - 1] = trailer.slice(0, 31) + String(11).padStart(11, "0") + trailer.slice(42);
+  expect(isComplete(parseCotahist(lines.join("\n")))).toBe(true);
 });
 
 describe("classify", () => {
@@ -146,6 +154,8 @@ describe("classify", () => {
     ["14", "BOVA11", "CI", "etf"],
     ["02", "XXXX11", "CI      ER", "etf"],
     ["02", "ABCD3", "DIR", "other"],
+    ["08", "OIBR3", "ON      NM", "stock"],
+    ["14", "ABCD11", "FIDC", "other"],
   ])("%s %s %s → %s", (bdi, ticker, spec, kind) => {
     expect(classify(bdi, ticker, spec)).toBe(kind);
   });

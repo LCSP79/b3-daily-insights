@@ -21,8 +21,6 @@ export interface Candidate {
   dividendYield12m?: number;
   /** Average daily traded volume, last 20 sessions (BRL). */
   avgVolume20d?: number;
-  /** Years in the last 5 with at least one distribution. */
-  yearsPaying?: number;
   priceToBook?: number;
 }
 
@@ -80,9 +78,9 @@ export const PROVISIONAL_RULES: RuleSet = {
       test: (c) => (c.return3m === undefined ? null : c.return3m <= -0.15),
     },
     {
-      id: "pays-dividends",
-      label: "pagou proventos em pelo menos 4 dos últimos 5 anos",
-      test: (c) => (c.yearsPaying === undefined ? null : c.yearsPaying >= 4),
+      id: "dividend-yield",
+      label: "proventos de 6% ou mais sobre o preço nos últimos 12 meses",
+      test: (c) => (c.dividendYield12m === undefined ? null : c.dividendYield12m >= 0.06),
     },
   ],
   score: (c) => -(c.return3m ?? 0) + (c.dividendYield12m ?? 0),

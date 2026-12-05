@@ -12,7 +12,7 @@ const rowSchema = z.object({
   account: z.string().min(1),
   ticker: z
     .string()
-    .min(4)
+    .min(2) // crypto tickers such as BTC are short
     .transform((s) => s.toUpperCase()),
   asset_class: z.string().min(1),
   trade_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

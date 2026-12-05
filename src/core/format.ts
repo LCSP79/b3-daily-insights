@@ -12,7 +12,8 @@ const signedPct = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 1,
   signDisplay: "exceptZero",
 });
-const qty = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
+// Up to 8 decimals so crypto quantities (0,04206429 BTC) show in full.
+const qty = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 8 });
 
 /** Intl uses a non-breaking space after "R$"; plain spaces are friendlier in email. */
 const nbsp = / | /g;
@@ -37,6 +38,7 @@ export const CLASS_LABELS: Record<string, string> = {
   fixed_income: "Renda fixa",
   tesouro: "Tesouro Direto",
   cash: "Caixa",
+  crypto: "Cripto",
 };
 
 export const classLabel = (c: string) => CLASS_LABELS[c] ?? c;

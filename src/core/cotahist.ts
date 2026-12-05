@@ -15,6 +15,9 @@ export const RECORD_LENGTH = 245;
 /** BDI codes we keep. */
 export const BDI = {
   standardLot: "02",
+  /** Companies in extrajudicial / judicial recovery. */
+  recoveryExtrajudicial: "07",
+  recoveryJudicial: "08",
   fii: "12",
   /** Investment certificates — ETFs appear here with ESPECI starting "CI". */
   investmentCertificate: "14",
@@ -64,7 +67,11 @@ export interface CotahistHeader {
 export interface ParseResult {
   header?: CotahistHeader;
   quotes: CotahistQuote[];
-  /** Total records declared by the trailer (includes header and trailer). */
+  /**
+   * Record count declared by the trailer. The layout PDF says it includes
+   * header and trailer, but real files (checked 04/12/2026) count only the
+   * quote records.
+   */
   declaredRecords?: number;
   /** Records seen in the file (includes header and trailer). */
   seenRecords: number;
@@ -81,7 +88,13 @@ export interface ParseOptions {
   kinds?: readonly AssetKind[];
 }
 
-const DEFAULT_BDI = [BDI.standardLot, BDI.fii, BDI.investmentCertificate];
+const DEFAULT_BDI = [
+  BDI.standardLot,
+  BDI.recoveryExtrajudicial,
+  BDI.recoveryJudicial,
+  BDI.fii,
+  BDI.investmentCertificate,
+];
 const DEFAULT_MARKETS = [MARKET.spot];
 const DEFAULT_KINDS: AssetKind[] = ["stock", "unit", "fii", "etf"];
 
@@ -109,7 +122,12 @@ export function classify(bdi: string, ticker: string, specification: string): As
   const spec = specification.trim().toUpperCase();
   if (bdi === BDI.fii) return "fii";
   if (bdi === BDI.investmentCertificate && spec.startsWith("CI")) return "etf";
-  if (bdi === BDI.standardLot || bdi === BDI.fractional) {
+  if (
+    bdi === BDI.standardLot ||
+    bdi === BDI.fractional ||
+    bdi === BDI.recoveryExtrajudicial ||
+    bdi === BDI.recoveryJudicial
+  ) {
     if (spec.startsWith("UNT")) return "unit";
     if (/^(ON|PN|PNA|PNB|PNC|PND|PNE|PNF|PNG|PNH|PNV)\b/.test(spec)) return "stock";
     // ETFs/FIIs sometimes listed under standard lot with a CI spec.
@@ -156,21 +174,49 @@ export function parseQuoteRecord(line: string): Omit<CotahistQuote, "kind"> & { 
 }
 
 /**
- * Parse a whole COTAHIST file's text. Decode the bytes as Latin-1 before
- * calling this (B3 files are not UTF-8).
+ * Incremental parser: feed text in chunks of any size with push(), then call
+ * end(). Lines are processed as they complete, so a 700 MB yearly file never
+ * has to sit in memory as one string. Rows outside the filters are discarded
+ * by looking at two fixed positions, before any full parse.
  */
-export function parseCotahist(text: string, options: ParseOptions = {}): ParseResult {
-  const bdi = new Set(options.bdi ?? DEFAULT_BDI);
-  const markets = new Set(options.marketTypes ?? DEFAULT_MARKETS);
-  const kinds = new Set(options.kinds ?? DEFAULT_KINDS);
+export class CotahistParser {
+  private readonly bdi: Set<string>;
+  private readonly markets: Set<string>;
+  private readonly kinds: Set<AssetKind>;
+  private readonly result: ParseResult = { quotes: [], seenRecords: 0, errors: [] };
+  private carry = "";
+  private lineNo = 0;
 
-  const result: ParseResult = { quotes: [], seenRecords: 0, errors: [] };
-  const lines = text.split(/\r?\n/);
+  constructor(options: ParseOptions = {}) {
+    this.bdi = new Set(options.bdi ?? DEFAULT_BDI);
+    this.markets = new Set(options.marketTypes ?? DEFAULT_MARKETS);
+    this.kinds = new Set(options.kinds ?? DEFAULT_KINDS);
+  }
 
-  lines.forEach((rawLine, index) => {
-    const line = rawLine.replace(/\r$/, "");
+  push(chunk: string): void {
+    const text = this.carry + chunk;
+    let start = 0;
+    for (;;) {
+      const nl = text.indexOf("\n", start);
+      if (nl === -1) break;
+      this.line(text.slice(start, nl));
+      start = nl + 1;
+    }
+    this.carry = text.slice(start);
+  }
+
+  end(): ParseResult {
+    if (this.carry !== "") this.line(this.carry);
+    this.carry = "";
+    return this.result;
+  }
+
+  private line(rawLine: string): void {
+    this.lineNo += 1;
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     if (line.trim() === "") return;
-    const lineNo = index + 1;
+    const lineNo = this.lineNo;
+    const result = this.result;
 
     const type = line.slice(0, 2);
     // Header/trailer carry only blanks after their last field, which some
@@ -192,11 +238,9 @@ export function parseCotahist(text: string, options: ParseOptions = {}): ParseRe
       } else if (type === "99") {
         result.declaredRecords = int(line, 32, 42);
       } else if (type === "01") {
-        const recBdi = field(line, 11, 12);
-        const recMarket = field(line, 25, 27);
-        if (!bdi.has(recBdi) || !markets.has(recMarket)) return;
+        if (!this.bdi.has(field(line, 11, 12)) || !this.markets.has(field(line, 25, 27))) return;
         const quote = parseQuoteRecord(line);
-        if (!kinds.has(quote.kind)) return;
+        if (!this.kinds.has(quote.kind)) return;
         result.quotes.push(quote);
       } else {
         result.errors.push({ line: lineNo, reason: `unknown record type "${type}"` });
@@ -207,14 +251,31 @@ export function parseCotahist(text: string, options: ParseOptions = {}): ParseRe
         reason: err instanceof Error ? err.message : String(err),
       });
     }
-  });
-
-  return result;
+  }
 }
 
-/** True when the trailer count matches the records seen. */
+/**
+ * Parse a whole COTAHIST file's text. Decode the bytes as Latin-1 before
+ * calling this (B3 files are not UTF-8). For large files use CotahistParser.
+ */
+export function parseCotahist(text: string, options: ParseOptions = {}): ParseResult {
+  const parser = new CotahistParser(options);
+  parser.push(text);
+  return parser.end();
+}
+
+/**
+ * True when the trailer count matches the records seen. B3 is not
+ * consistent: the 2025 and 2026 files count only quote records (seen − 2),
+ * while the 2023 yearly file counts header and trailer too (seen), as the
+ * layout PDF says. Accept either. The small cost: a file missing exactly two
+ * lines in the second style would pass, which the per-day row counts in the
+ * admin page would still show.
+ */
 export function isComplete(result: ParseResult): boolean {
-  return result.declaredRecords !== undefined && result.declaredRecords === result.seenRecords;
+  const d = result.declaredRecords;
+  if (d === undefined || result.header === undefined) return false;
+  return d === result.seenRecords - 2 || d === result.seenRecords;
 }
 
 /** B3 daily file name for a trading date, e.g. COTAHIST_D05122026.ZIP. */

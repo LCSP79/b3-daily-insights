@@ -1,13 +1,13 @@
 account,product,issuer,application_date,maturity,rate,tax_exempt,principal,status,note
-XP,LCA,BNDES,2026-04-30,2026-12-15,81.5% CDI,yes,,missing_principal,8 lots total ~R$140239 on 26/11; matures 15/12 - reinvestment pending
-XP,LCA,BNDES,2026-05-04,2026-12-15,81.5% CDI,yes,,missing_principal,
-XP,LCA,BNDES,2026-05-20,2026-12-15,81.5% CDI,yes,,missing_principal,
-XP,LCA,BNDES,2026-05-26,2026-12-15,81.5% CDI,yes,,missing_principal,2 lots on this date
-XP,LCA,BNDES,2026-05-26,2026-12-15,81.5% CDI,yes,,missing_principal,
-XP,LCA,BNDES,2026-05-27,2026-12-15,81.5% CDI,yes,,missing_principal,
-XP,LCA,BNDES,2026-06-25,2026-12-15,81.5% CDI,yes,,missing_principal,
-XP,LCA,BNDES,2026-06-26,2026-12-15,81.5% CDI,yes,,missing_principal,
-XP,CDB,XP,2026-03-09,2028-03,100% CDI,no,,missing_principal_and_day,
-XP,LCA,John Deere,2026-07-21,2027-07,80.5% CDI,yes,,missing_principal_and_day,
-XP,LCI,Inter,2026-09-11,2027-03,80.5% CDI,yes,,missing_principal_and_day,
-XP,CDB,Volkswagen,2026-10-05,2027-10,100.25% CDI,no,,missing_principal_and_day,
+XP,LCA,BNDES,2026-04-30,2026-12-15,81.5% CDI,yes,12557.42,active,
+XP,LCA,BNDES,2026-05-04,2026-12-15,81.5% CDI,yes,11516.44,active,
+XP,LCA,BNDES,2026-05-20,2026-12-15,81.5% CDI,yes,9476.42,active,
+XP,LCA,BNDES,2026-05-26,2026-12-15,81.5% CDI,yes,41142.61,active,
+XP,LCA,BNDES,2026-05-26,2026-12-15,81.5% CDI,yes,22153.72,active,
+XP,LCA,BNDES,2026-05-27,2026-12-15,81.5% CDI,yes,15831.60,active,
+XP,LCA,BNDES,2026-06-25,2026-12-15,,yes,,redeemed,redeemed 26/11 (R$ 2.227,91) and 04/12 (R$ 7.817,10)
+XP,LCA,BNDES,2026-06-26,2026-12-15,81.0% CDI,yes,10659.75,active,
+XP,CDB,Banco XP,2026-03-09,2028-03-08,100% CDI,no,9886.00,active,
+XP,LCA,Banco John Deere,2026-07-21,2027-07-01,80.5% CDI,yes,10067.87,active,
+XP,LCI,Banco Inter,2026-09-11,2027-03-01,80.5% CDI,yes,11169.19,active,
+XP,CDB,Banco Volkswagen,2026-10-05,2027-10-05,100.25% CDI,no,11000.00,active,

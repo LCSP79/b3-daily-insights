@@ -91,7 +91,10 @@ export function trailerRecord(fileName: string, generatedOn: string, total: numb
   return buf.join("");
 }
 
-/** A small daily file for 04/12/2026 with a mix of kept and filtered rows. */
+/**
+ * A small daily file for 04/12/2026 with a mix of kept and filtered rows.
+ * Trailer counts quote records only, as real B3 files do.
+ */
 export function sampleDailyFile(): string {
   const date = "20261204";
   const rows = [
@@ -237,7 +240,78 @@ export function sampleDailyFile(): string {
   ];
   const name = "COTAHIST.2026";
   return (
-    [headerRecord(name, date), ...rows, trailerRecord(name, date, rows.length + 2)].join("\r\n") +
+    [headerRecord(name, date), ...rows, trailerRecord(name, date, rows.length)].join("\r\n") +
     "\r\n"
+  );
+}
+
+/** Seed holdings with plausible closes for 03/12 and 04/12/2026. */
+export const SEED_PRICES_D1: Record<string, number> = {
+  BBAS3: 16.0,
+  BBDC4: 14.5,
+  RENT3: 33.0,
+  B3SA3: 14.0,
+  ECOR3: 6.5,
+  LREN3: 10.2,
+  RADL3: 15.2,
+  AZZA3: 15.0,
+  TFCO4: 9.4,
+  USIM3: 4.8,
+  MRVE3: 4.5,
+  PLPL3: 3.7,
+  PGMN3: 2.4,
+  TRXF11: 53.0,
+  XPML11: 85.0,
+  GOLD11: 22.4,
+  AXIA3: 48.0,
+  MCCI11: 90.0,
+  MXRF11: 8.7,
+  TGAR11: 30.0,
+  GARE11: 8.0,
+  PVBI11: 61.0,
+  GGRC11: 8.1,
+};
+export const SEED_PRICES_D2: Record<string, number> = {
+  ...SEED_PRICES_D1,
+  BBAS3: 16.35,
+  RENT3: 35.0,
+  PLPL3: 3.5,
+  GOLD11: 22.61,
+};
+
+/** Distinct 12-character ISIN per ticker; TRXF11 uses its real one. */
+export function fixtureIsin(ticker: string): string {
+  if (ticker === "TRXF11") return "BRTRXFCTF003";
+  return `BR${ticker.slice(0, 4)}T${ticker.slice(4)}`.padEnd(12, "0").slice(0, 12);
+}
+
+/** A COTAHIST file (header, quotes, trailer) for one or more days of closes. */
+export function cotahistFile(days: { date: string; prices: Record<string, number> }[]): string {
+  const rows = days.flatMap(({ date, prices }) =>
+    Object.entries(prices).map(([ticker, close]) =>
+      quoteRecord({
+        date,
+        bdi: ticker.endsWith("11") ? (ticker === "GOLD11" ? "14" : "12") : "02",
+        ticker,
+        spec: ticker.endsWith("11") ? "CI" : "ON      NM",
+        open: close,
+        high: close,
+        low: close,
+        avg: close,
+        close,
+        trades: 100,
+        qty: 10_000,
+        volume: close * 10_000,
+        isin: fixtureIsin(ticker),
+      }),
+    ),
+  );
+  const d = days[0]!.date;
+  return (
+    [
+      headerRecord("COTAHIST.2026", d),
+      ...rows,
+      trailerRecord("COTAHIST.2026", d, rows.length),
+    ].join("\r\n") + "\r\n"
   );
 }

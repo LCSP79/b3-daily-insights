@@ -4,6 +4,20 @@ Short records of choices that shape the build. Newest first.
 
 ---
 
+## 2026-12-06 — Scheduler moved to GitHub Actions (supersedes the Cloudflare choice below)
+
+The daily job runs from a scheduled GitHub Actions workflow (`.github/workflows/daily.yml`) that calls `POST /api/jobs/daily` with the job secret, several times each Sydney morning (UTC 22:47–03:47, Mon–Sat). Reasons: one secret and one variable in GitHub instead of a Cloudflare account, a Worker and its secrets; Cloudflare's free plan allows only 5 cron triggers per account, shared with projectx; the job is idempotent, so GitHub's occasional scheduling delays only delay the email. The last attempt passes `final=1`; if B3 still hasn't published, the endpoint answers 503, the run fails and GitHub emails the owner. Scheduled workflows run only from the default branch, so the schedule starts after Phase 2 is merged. Cloudflare remains an option if timing precision ever matters.
+
+## 2026-12-06 — Crypto valued at the B3 close
+
+BTC and ETH (Binance) are priced from Binance's public market-data mirror `data-api.binance.vision` (BRL pairs), close of the 20:00–21:00 UTC candle = 18:00 São Paulo, so every holding is valued at the same moment. `api.binance.com` refuses some server regions (HTTP 451 from GitHub's US runners). Cost basis is an opening balance from the Binance app on 06/12/2026 because the purchases predate what Binance shows on screen.
+
+## 2026-12-06 — Proventos and share events from B3 listed-company pages
+
+Source: the JSON endpoints behind b3.com.br company and fund pages (`GetListedSupplementCompany`, `GetListedSupplementFunds`), public, no key. Events are keyed by ISIN, which COTAHIST also carries, so units and share classes match. Holdings are refreshed daily and the rest of the market in a rotating batch. Factor rules verified on real cases: DESDOBRAMENTO factor = % of new shares, GRUPAMENTO factor = multiplier, BONIFICACAO = % of new shares. Bonus shares enter positions at zero cost (B3's data has no declared cost). Returns are only computed for issuers whose events are loaded, because an unadjusted split looks like a crash.
+
+---
+
 ## 2026-12-05 — Phase 1 core-logic choices
 
 - **Core logic lives in `src/core/`** as pure functions with no Next.js, database or network dependencies, so it is tested without fakes of infrastructure. Phase 2 adds thin adapters (download, MongoDB) around it.
@@ -17,7 +31,7 @@ Short records of choices that shape the build. Newest first.
 
 ---
 
-## 2026-12-05 — Scheduler: Cloudflare cron → Vercel endpoint; GitHub Actions for heavy jobs
+## 2026-12-05 — Scheduler: Cloudflare cron → Vercel endpoint; GitHub Actions for heavy jobs (superseded 2026-12-06)
 
 **Context.** The daily job must run every trading day after B3 publishes the session file (`COTAHIST_DDDMMAAAA.ZIP`). The exact publish time is not yet measured, so the job needs to retry (e.g. hourly) until the file appears or a cutoff passes. There is also a one-off 10-year backfill and weekly CVM zip downloads that are much heavier.
 

@@ -58,3 +58,33 @@
 - Benchmarks (IBOV, IFIX, CDI) and dividend data feed the insights in Phase 2, once their sources are chosen.
 - The buy-screen rules are placeholders until you define them.
 - The six FIIs and the fixed-income amounts still need your fresh XP export.
+
+## Phase 2 — Real data, database and first email (branch `phase-2`, 2026-12-06)
+
+**What works**
+
+- **B3 prices:** daily and yearly COTAHIST files are streamed (download, unzip and parse at the same time), so a 780 MB yearly file uses about 290 MB of memory. 2016–2026 is loaded: about 1,7 million prices, ~13 MB per year in Atlas.
+- **Proventos and share events** from B3's own company and fund pages: dividends, JCP, FII income, splits, reverse splits and bonus shares for 649 of 650 active issuers. Holdings refresh daily; the rest rotate in batches.
+- **Positions:** the seed now holds every XP trade up to 02/12/2026 (read from the brokerage notes) and all 23 XP positions match XP's screen exactly. Binance BTC and ETH are included as opening balances and priced at the B3 close.
+- **Daily email** built from the database: real closes, day change, income received, upcoming data-com, 52-week lows on adjusted prices, and the buy screen (still "regras provisórias", now using DY 12m and split-adjusted 3-month falls).
+- **Admin page** (`/admin`, pt-BR): import trades, load a session or a year, refresh proventos, preview and send the email, storage use and recent runs.
+- **Automatic schedule:** a GitHub Actions workflow calls the daily job each Sydney morning; it waits for B3, sends once, and alerts if B3 hasn't published by the last attempt.
+
+**How it was verified**
+
+- 165 unit tests plus 12 integration tests against a real MongoDB in CI.
+- The B3 probe downloads a real daily file and a real yearly file on GitHub and checks the parser, streaming and memory.
+- On the Vercel preview the owner loaded 2016–2026, the 04/12/2026 session and proventos, previewed the digest and received the email.
+- Seed reconciliation: quantities and average prices of all 23 XP holdings equal XP's position screen of 06/12/2026.
+
+**Found and fixed along the way**
+
+- B3's trailer count differs between files (2023 counts header and trailer, 2025/2026 don't); both are accepted.
+- B3 zips put sizes after the data; a generic streaming unzipper cut the 2025 file short. The app now reads the zip header itself.
+- Day change shows "sem cotação do pregão anterior" instead of 0% when there is nothing to compare.
+
+**Still open**
+
+- Owner: add `JOB_SECRET` (secret) and `APP_URL` (variable) in GitHub so the schedule can run after merge.
+- Fixed income and cash are not in the email totals yet (Phase 3, §4.10).
+- Buy-screen rules are placeholders until the owner defines them.

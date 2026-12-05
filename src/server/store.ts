@@ -1,0 +1,497 @@
+import { createHash } from "node:crypto";
+import type { AnyBulkWriteOperation, Db } from "mongodb";
+import type { CotahistQuote } from "@/core/cotahist";
+import type { Transaction } from "@/core/positions";
+import type { CorporateEvent } from "@/core/corporate-events";
+
+/**
+ * MongoDB layer. Atlas free tier: 512 MB including indexes and about 100
+ * operations per second, so writes go in large batches and prices are stored
+ * in a time-series collection with short field names.
+ */
+
+export const COLLECTIONS = {
+  quotes: "quotes",
+  assets: "assets",
+  transactions: "transactions",
+  ingestRuns: "ingest_runs",
+  digests: "digests",
+  events: "corporate_events",
+  issuers: "issuers",
+} as const;
+
+/** One session's prices for one ticker. Prices are raw (unadjusted). */
+export interface QuoteDoc {
+  /** Trading date at 00:00 UTC. */
+  date: Date;
+  /** Time-series meta field. */
+  ticker: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  /** Number of trades. */
+  n: number;
+  /** Quantity traded. */
+  q: number;
+  /** Volume traded, BRL. */
+  v: number;
+}
+
+export interface AssetDoc {
+  _id: string; // ticker
+  kind: string;
+  name: string;
+  spec: string;
+  isin: string;
+  firstSeen: string;
+  lastSeen: string;
+}
+
+export interface TransactionDoc extends Transaction {
+  _id: string;
+  source: string;
+  importedAt: Date;
+}
+
+export type RunStatus = "ok" | "not_published" | "not_trading_day" | "error" | "running";
+
+export interface IngestRunDoc {
+  _id: string; // "day:2026-12-04" | "year:2025"
+  scope: "day" | "year";
+  key: string;
+  status: RunStatus;
+  rows?: number;
+  fileBytes?: number;
+  message?: string;
+  attempts: number;
+  startedAt: Date;
+  finishedAt?: Date;
+}
+
+export type EventDoc = CorporateEvent & { _id: string; fetchedAt: Date };
+
+/** One B3 issuer (first 4 letters of a ticker) and when its events were fetched. */
+export interface IssuerDoc {
+  _id: string; // "BBAS"
+  kind: "company" | "fund";
+  lastFetched?: Date;
+  lastStatus?: "ok" | "empty" | "error";
+  lastMessage?: string;
+  events?: number;
+}
+
+export interface DigestDoc {
+  _id: string; // session date
+  subject: string;
+  sentAt: Date;
+  to: string;
+  providerId?: string;
+}
+
+const BATCH = 5000;
+
+export const isoToDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
+export const dateToIso = (d: Date) => d.toISOString().slice(0, 10);
+
+export function toQuoteDoc(q: CotahistQuote): QuoteDoc {
+  return {
+    date: isoToDate(q.date),
+    ticker: q.ticker,
+    o: q.open,
+    h: q.high,
+    l: q.low,
+    c: q.close,
+    n: q.trades,
+    q: q.quantity,
+    v: q.volume,
+  };
+}
+
+/** Create collections and indexes if missing. Safe to call on every job run. */
+export async function ensureSchema(db: Db): Promise<void> {
+  const existing = new Set(
+    (await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name),
+  );
+
+  if (!existing.has(COLLECTIONS.quotes)) {
+    await db.createCollection(COLLECTIONS.quotes, {
+      timeseries: {
+        timeField: "date",
+        metaField: "ticker",
+        // Daily bars: one bucket per ticker per ~year compresses best.
+        bucketMaxSpanSeconds: 31_536_000,
+        bucketRoundingSeconds: 31_536_000,
+      },
+    });
+  }
+  await db.collection(COLLECTIONS.quotes).createIndex({ ticker: 1, date: 1 });
+  await db.collection(COLLECTIONS.transactions).createIndex({ ticker: 1, tradeDate: 1 });
+  await db.collection(COLLECTIONS.ingestRuns).createIndex({ startedAt: -1 });
+  await db.collection(COLLECTIONS.events).createIndex({ isin: 1, dataCom: 1 });
+  await db.collection(COLLECTIONS.issuers).createIndex({ lastFetched: 1 });
+}
+
+/**
+ * Replace the quotes of the tickers in this file for its trading dates
+ * (idempotent re-ingest). Only those tickers are touched, so crypto prices
+ * stored for the same dates survive a B3 re-ingest.
+ */
+export async function replaceQuotes(db: Db, quotes: readonly CotahistQuote[]): Promise<number> {
+  if (quotes.length === 0) return 0;
+  const coll = db.collection<QuoteDoc>(COLLECTIONS.quotes);
+  const dates = [...new Set(quotes.map((q) => q.date))].sort();
+  const tickers = [...new Set(quotes.map((q) => q.ticker))];
+  await coll.deleteMany({
+    date: { $gte: isoToDate(dates[0]!), $lte: isoToDate(dates.at(-1)!) },
+    ticker: { $in: tickers },
+  });
+
+  const docs = quotes.map(toQuoteDoc);
+  for (let i = 0; i < docs.length; i += BATCH) {
+    await coll.insertMany(docs.slice(i, i + BATCH), { ordered: false });
+  }
+  return docs.length;
+}
+
+/** Upsert the asset list (one entry per ticker) from a file's quotes. */
+export async function upsertAssets(db: Db, quotes: readonly CotahistQuote[]): Promise<void> {
+  const latest = new Map<string, CotahistQuote>();
+  const earliest = new Map<string, string>();
+  for (const q of quotes) {
+    const cur = latest.get(q.ticker);
+    if (!cur || q.date > cur.date) latest.set(q.ticker, q);
+    const first = earliest.get(q.ticker);
+    if (!first || q.date < first) earliest.set(q.ticker, q.date);
+  }
+  const ops: AnyBulkWriteOperation<AssetDoc>[] = [...latest.values()].map((q) => ({
+    updateOne: {
+      filter: { _id: q.ticker },
+      update: {
+        $set: { kind: q.kind, name: q.shortName, spec: q.specification, isin: q.isin },
+        $max: { lastSeen: q.date },
+        $min: { firstSeen: earliest.get(q.ticker)! },
+      },
+      upsert: true,
+    },
+  }));
+  for (let i = 0; i < ops.length; i += BATCH) {
+    await db
+      .collection<AssetDoc>(COLLECTIONS.assets)
+      .bulkWrite(ops.slice(i, i + BATCH), { ordered: false });
+  }
+}
+
+/** Stable id so re-importing the same row never duplicates it. */
+export function transactionKey(t: Transaction): string {
+  const raw = [
+    t.account,
+    t.ticker,
+    t.tradeDate,
+    t.type,
+    t.quantity,
+    t.unitPrice,
+    t.fees,
+    t.ratio ?? "",
+  ].join("|");
+  return createHash("sha256").update(raw).digest("hex").slice(0, 24);
+}
+
+export async function upsertTransactions(
+  db: Db,
+  transactions: readonly Transaction[],
+  source: string,
+): Promise<{ inserted: number; existing: number }> {
+  if (transactions.length === 0) return { inserted: 0, existing: 0 };
+  const now = new Date();
+  const ops: AnyBulkWriteOperation<TransactionDoc>[] = transactions.map((t) => ({
+    updateOne: {
+      filter: { _id: transactionKey(t) },
+      update: { $setOnInsert: { ...t, _id: transactionKey(t), source, importedAt: now } },
+      upsert: true,
+    },
+  }));
+  const res = await db
+    .collection<TransactionDoc>(COLLECTIONS.transactions)
+    .bulkWrite(ops, { ordered: false });
+  return { inserted: res.upsertedCount, existing: transactions.length - res.upsertedCount };
+}
+
+export async function loadTransactions(db: Db): Promise<Transaction[]> {
+  const docs = await db
+    .collection<TransactionDoc>(COLLECTIONS.transactions)
+    .find({}, { projection: { _id: 0, source: 0, importedAt: 0 } })
+    .toArray();
+  return docs as unknown as Transaction[];
+}
+
+/** Closes for a set of tickers on given dates → Map<date, Map<ticker, close>>. */
+export async function getCloses(
+  db: Db,
+  tickers: readonly string[],
+  dates: readonly string[],
+): Promise<Map<string, Map<string, number>>> {
+  const out = new Map<string, Map<string, number>>(dates.map((d) => [d, new Map()]));
+  if (tickers.length === 0 || dates.length === 0) return out;
+  const docs = await db
+    .collection<QuoteDoc>(COLLECTIONS.quotes)
+    .find(
+      { ticker: { $in: [...tickers] }, date: { $in: dates.map(isoToDate) } },
+      { projection: { _id: 0, ticker: 1, date: 1, c: 1 } },
+    )
+    .toArray();
+  for (const d of docs) out.get(dateToIso(d.date))?.set(d.ticker, d.c);
+  return out;
+}
+
+/** All bars in [from, to], optionally for some tickers only. */
+export async function getBars(
+  db: Db,
+  from: string,
+  to: string,
+  tickers?: readonly string[],
+): Promise<{ ticker: string; date: string; close: number; volume: number }[]> {
+  const filter: Record<string, unknown> = { date: { $gte: isoToDate(from), $lte: isoToDate(to) } };
+  if (tickers) filter.ticker = { $in: [...tickers] };
+  const docs = await db
+    .collection<QuoteDoc>(COLLECTIONS.quotes)
+    .find(filter, { projection: { _id: 0, ticker: 1, date: 1, c: 1, v: 1 } })
+    .sort({ ticker: 1, date: 1 })
+    .toArray();
+  return docs.map((d) => ({ ticker: d.ticker, date: dateToIso(d.date), close: d.c, volume: d.v }));
+}
+
+export async function startRun(db: Db, scope: "day" | "year", key: string): Promise<void> {
+  await db.collection<IngestRunDoc>(COLLECTIONS.ingestRuns).updateOne(
+    { _id: `${scope}:${key}` },
+    {
+      $set: { scope, key, status: "running", startedAt: new Date() },
+      $unset: { finishedAt: "", message: "" },
+      $inc: { attempts: 1 },
+    },
+    { upsert: true },
+  );
+}
+
+export async function finishRun(
+  db: Db,
+  scope: "day" | "year",
+  key: string,
+  result: { status: RunStatus; rows?: number; fileBytes?: number; message?: string },
+): Promise<void> {
+  await db
+    .collection<IngestRunDoc>(COLLECTIONS.ingestRuns)
+    .updateOne({ _id: `${scope}:${key}` }, { $set: { ...result, finishedAt: new Date() } });
+}
+
+export async function getRun(db: Db, scope: "day" | "year", key: string) {
+  return db.collection<IngestRunDoc>(COLLECTIONS.ingestRuns).findOne({ _id: `${scope}:${key}` });
+}
+
+/** Recent runs, leaving out the per-day markers written by yearly loads. */
+export async function recentRuns(db: Db, limit = 10) {
+  return db
+    .collection<IngestRunDoc>(COLLECTIONS.ingestRuns)
+    .find({ message: { $not: /^from yearly/ } })
+    .sort({ startedAt: -1 })
+    .limit(limit)
+    .toArray();
+}
+
+/** A run still "running" after this long was cut off (functions stop at 300 s). */
+export const STALE_RUN_MS = 6 * 60 * 1000;
+
+export function displayStatus(
+  run: Pick<IngestRunDoc, "status" | "startedAt">,
+  now = new Date(),
+): RunStatus | "interrupted" {
+  if (run.status === "running" && now.getTime() - run.startedAt.getTime() > STALE_RUN_MS) {
+    return "interrupted";
+  }
+  return run.status;
+}
+
+export async function getDigestRecord(db: Db, sessionDate: string) {
+  return db.collection<DigestDoc>(COLLECTIONS.digests).findOne({ _id: sessionDate });
+}
+
+export async function saveDigestRecord(db: Db, doc: DigestDoc): Promise<void> {
+  await db
+    .collection<DigestDoc>(COLLECTIONS.digests)
+    .replaceOne({ _id: doc._id }, doc, { upsert: true });
+}
+
+export interface StorageStats {
+  dataSizeMB: number;
+  storageSizeMB: number;
+  indexSizeMB: number;
+  totalMB: number;
+  quoteDays: number;
+  firstQuoteDate: string | null;
+  lastQuoteDate: string | null;
+  assets: number;
+  transactions: number;
+}
+
+export async function storageStats(db: Db): Promise<StorageStats> {
+  const s = (await db.command({ dbStats: 1, scale: 1 })) as {
+    dataSize: number;
+    storageSize: number;
+    indexSize: number;
+  };
+  const mb = (b: number) => Math.round((b / 1024 / 1024) * 10) / 10;
+  const quotes = db.collection<QuoteDoc>(COLLECTIONS.quotes);
+  const [first, last, days, assets, transactions] = await Promise.all([
+    quotes
+      .find({}, { projection: { date: 1 } })
+      .sort({ date: 1 })
+      .limit(1)
+      .next(),
+    quotes
+      .find({}, { projection: { date: 1 } })
+      .sort({ date: -1 })
+      .limit(1)
+      .next(),
+    db
+      .collection<IngestRunDoc>(COLLECTIONS.ingestRuns)
+      .countDocuments({ scope: "day", status: "ok" }),
+    db.collection(COLLECTIONS.assets).estimatedDocumentCount(),
+    db.collection(COLLECTIONS.transactions).estimatedDocumentCount(),
+  ]);
+  return {
+    dataSizeMB: mb(s.dataSize),
+    storageSizeMB: mb(s.storageSize),
+    indexSizeMB: mb(s.indexSize),
+    totalMB: mb(s.storageSize + s.indexSize),
+    quoteDays: days,
+    firstQuoteDate: first ? dateToIso(first.date) : null,
+    lastQuoteDate: last ? dateToIso(last.date) : null,
+    assets,
+    transactions,
+  };
+}
+
+/* Corporate events ------------------------------------------------------ */
+
+export function eventKey(e: CorporateEvent): string {
+  const value =
+    e.kind === "cash"
+      ? `${e.amount}|${e.label}|${e.paymentDate ?? ""}|${e.relatedTo ?? ""}`
+      : `${e.ratio}|${e.label}`;
+  return createHash("sha256")
+    .update(`${e.isin}|${e.kind}|${e.dataCom}|${value}`)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+/** Replace an issuer's events with a fresh fetch (B3's list is the source of truth). */
+export async function saveIssuerEvents(
+  db: Db,
+  code: string,
+  kind: "company" | "fund",
+  result: {
+    status: "ok" | "empty" | "error";
+    events?: readonly CorporateEvent[];
+    message?: string;
+  },
+): Promise<void> {
+  const now = new Date();
+  if (result.status === "ok" && result.events) {
+    const isins = [...new Set(result.events.map((e) => e.isin))];
+    const coll = db.collection<EventDoc>(COLLECTIONS.events);
+    if (isins.length) await coll.deleteMany({ isin: { $in: isins } });
+    const docs = result.events.map((e) => ({
+      ...e,
+      _id: eventKey(e),
+      fetchedAt: now,
+    })) as EventDoc[];
+    // Same event listed twice by B3 → one document.
+    const unique = [...new Map(docs.map((d) => [d._id, d])).values()];
+    if (unique.length) await coll.insertMany(unique, { ordered: false });
+  }
+  await db.collection<IssuerDoc>(COLLECTIONS.issuers).updateOne(
+    { _id: code },
+    {
+      $set: {
+        kind,
+        lastFetched: now,
+        lastStatus: result.status,
+        lastMessage: result.message ?? "",
+        events: result.events?.length ?? 0,
+      },
+    },
+    { upsert: true },
+  );
+}
+
+/** Events for a set of ISINs → Map<isin, events sorted by data-com>. */
+export async function getEventsByIsin(
+  db: Db,
+  isins: readonly string[],
+): Promise<Map<string, CorporateEvent[]>> {
+  const out = new Map<string, CorporateEvent[]>();
+  if (isins.length === 0) return out;
+  const docs = await db
+    .collection<EventDoc>(COLLECTIONS.events)
+    .find({ isin: { $in: [...isins] } }, { projection: { _id: 0, fetchedAt: 0 } })
+    .sort({ dataCom: 1 })
+    .toArray();
+  for (const d of docs) {
+    const list = out.get(d.isin) ?? [];
+    list.push(d as unknown as CorporateEvent);
+    out.set(d.isin, list);
+  }
+  return out;
+}
+
+/** Ticker → ISIN (from COTAHIST) for the given tickers, or all when omitted. */
+export async function getIsins(db: Db, tickers?: readonly string[]): Promise<Map<string, string>> {
+  const filter = tickers ? { _id: { $in: [...tickers] } } : {};
+  const docs = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find(filter, { projection: { isin: 1 } })
+    .toArray();
+  return new Map(docs.filter((d) => d.isin).map((d) => [d._id, d.isin]));
+}
+
+/** Issuer codes whose events have been fetched successfully at least once. */
+export async function fetchedIssuers(db: Db): Promise<Set<string>> {
+  const docs = await db
+    .collection<IssuerDoc>(COLLECTIONS.issuers)
+    .find({ lastStatus: { $in: ["ok", "empty"] } }, { projection: { _id: 1 } })
+    .toArray();
+  return new Set(docs.map((d) => d._id));
+}
+
+/**
+ * Next issuers to refresh: active assets (seen in the last 30 days) of the
+ * screened kinds, never-fetched first, then least recently fetched.
+ */
+export async function issuersToRefresh(db: Db, sinceIso: string, limit: number) {
+  const assets = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find(
+      { kind: { $in: ["stock", "unit", "fii"] }, lastSeen: { $gte: sinceIso } },
+      { projection: { kind: 1 } },
+    )
+    .toArray();
+  const wanted = new Map<string, "company" | "fund">();
+  for (const a of assets) wanted.set(a._id.slice(0, 4), a.kind === "fii" ? "fund" : "company");
+  const known = new Map(
+    (await db.collection<IssuerDoc>(COLLECTIONS.issuers).find({}).toArray()).map((i) => [i._id, i]),
+  );
+  return [...wanted]
+    .map(([code, kind]) => ({ code, kind, last: known.get(code)?.lastFetched?.getTime() ?? 0 }))
+    .sort((a, b) => a.last - b.last || a.code.localeCompare(b.code))
+    .slice(0, limit)
+    .map(({ code, kind }) => ({ code, kind }));
+}
+
+export async function issuerCoverage(
+  db: Db,
+  sinceIso: string,
+): Promise<{ fetched: number; total: number }> {
+  const all = await issuersToRefresh(db, sinceIso, 100_000);
+  const done = await fetchedIssuers(db);
+  return { fetched: all.filter((i) => done.has(i.code)).length, total: all.length };
+}
