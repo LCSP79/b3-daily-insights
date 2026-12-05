@@ -4,7 +4,7 @@ import { getSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { formatDate } from "@/core/format";
 import { DISCLAIMER } from "@/core/digest";
-import { DIP_RULES, PENDING_RULES } from "@/core/dip";
+import { DIP_RULES, HEALTH_RULES, PENDING_RULES } from "@/core/dip";
 import { latestQuoteDate } from "@/server/store";
 import { runDipScreen, type DipRow } from "@/server/opportunities";
 import { Nav } from "@/components/Nav";
@@ -56,6 +56,22 @@ function toRow(x: DipRow, rank: number | null): OpportunityRow {
     dyByYear: x.dyByYear,
     avgCash5: x.avgCash5,
     bazinCeiling: x.bazinCeiling,
+    pl: m.fund?.pl ?? null,
+    pvp: m.fund?.pvp ?? null,
+    evEbitda: m.fund?.evEbitda ?? null,
+    roe: m.fund?.roe ?? null,
+    netDebtEbitda: m.fund?.netDebtEbitda ?? null,
+    netMargin: m.fund?.netMargin ?? null,
+    plAvg5: m.fund?.plAvg5 ?? null,
+    health: m.fund
+      ? {
+          passed: HEALTH_RULES.filter(
+            (id) => !x.failedIds.includes(id) && !x.missingIds.includes(id),
+          ).length,
+          total: HEALTH_RULES.filter((id) => !x.missingIds.includes(id)).length,
+          dtRefer: m.fund.dtRefer,
+        }
+      : null,
     why: [...x.failed, ...(x.missing.length ? ["sem dados para: " + x.missing.join("; ")] : [])],
   };
 }
@@ -118,6 +134,14 @@ async function Oportunidades() {
             "dyAvg5",
             "bazin",
             "bazinMargin",
+            "pl",
+            "plAvg5",
+            "evEbitda",
+            "roe",
+            "netDebtEbitda",
+            "netMargin",
+            "pvp",
+            "health",
             ...s.dyYears.slice(0, -1).map((y) => `dy-${y}`),
             "health",
           ]}
@@ -173,15 +197,17 @@ async function Oportunidades() {
         </section>
 
         <section className="card">
-          <h2>Ainda não aplicadas (balanços da CVM)</h2>
+          <h2>Ainda não aplicada</h2>
           <ul className="plain">
             {PENDING_RULES.map((r) => (
               <li key={r}>{r}</li>
             ))}
           </ul>
           <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.75rem 0 0" }}>
-            Até lá, a lista pode incluir empresas com lucro fraco ou dívida alta. Confira os
-            balanços antes de decidir.
+            Os números de saúde, P/L, P/VP e EV/EBITDA vêm dos balanços entregues à CVM (DFP anual e
+            ITR trimestral), com o preço da ação aplicado a todas as ações da empresa, como fazem
+            Status Invest e Investidor10. Ações sem balanço carregado ficam de fora com &quot;sem
+            dados&quot; (Administração → Balanços da CVM).
           </p>
         </section>
       </div>

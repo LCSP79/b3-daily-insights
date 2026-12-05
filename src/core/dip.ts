@@ -37,11 +37,30 @@ export interface DipMetrics {
    * years ÷ 6%), in today's share basis. Null without the long history.
    */
   bazinCeiling: number | null;
+  /** Stocks: multiples and health figures from CVM filings; null when not loaded. */
+  fund: DipFundamentals | null;
   dividendYield12m: number | null;
   return3m: number | null;
   return6m: number | null;
   returnYtd: number | null;
   return12m: number | null;
+}
+
+export interface DipFundamentals {
+  /** Latest filing used (period end). */
+  dtRefer: string;
+  financial: boolean;
+  netIncomeTtm: number | null;
+  netDebt: number | null;
+  pl: number | null;
+  pvp: number | null;
+  evEbitda: number | null;
+  roe: number | null;
+  netDebtEbitda: number | null;
+  netMargin: number | null;
+  netMargin3y: number | null;
+  plAvg5: number | null;
+  profitableYears: number | null;
 }
 
 export interface DipRule {
@@ -135,6 +154,64 @@ export const DIP_RULES: DipRule[] = [
     why: (m) => `preço ${pct(m.close / (m.bazinCeiling ?? m.close) - 1)} acima do teto de Bazin`,
   },
   {
+    id: "health-profit",
+    kinds: STOCKS,
+    label: "Lucro positivo nos últimos 12 meses e em pelo menos 4 dos últimos 5 anos",
+    test: (m) =>
+      !m.fund || m.fund.netIncomeTtm === null || m.fund.profitableYears === null
+        ? null
+        : m.fund.netIncomeTtm > 0 && m.fund.profitableYears >= 4,
+    why: (m) =>
+      (m.fund?.netIncomeTtm ?? 0) <= 0
+        ? "prejuízo nos últimos 12 meses"
+        : `lucro em só ${m.fund?.profitableYears ?? 0} dos últimos 5 anos`,
+  },
+  {
+    id: "health-roe",
+    kinds: STOCKS,
+    label: "ROE (lucro ÷ patrimônio) de 10% ou mais",
+    test: (m) => (!m.fund || m.fund.roe === null ? null : m.fund.roe >= 0.1),
+    why: (m) => `ROE ${pct(m.fund?.roe ?? 0)}`,
+  },
+  {
+    id: "health-debt",
+    kinds: STOCKS,
+    label: "Dívida líquida / EBITDA até 2,5 (não vale para bancos e seguradoras)",
+    test: (m) => {
+      if (!m.fund) return null;
+      if (m.fund.financial) return true;
+      if (m.fund.netDebt !== null && m.fund.netDebt <= 0) return true; // net cash
+      return m.fund.netDebtEbitda === null ? null : m.fund.netDebtEbitda <= 2.5;
+    },
+    why: (m) =>
+      `dívida líquida ${(m.fund?.netDebtEbitda ?? 0).toFixed(1).replace(".", ",")}× o EBITDA`,
+  },
+  {
+    id: "health-margin",
+    kinds: STOCKS,
+    label: "Margem líquida sem queda de mais de 1/3 sobre a média de 3 anos",
+    test: (m) => {
+      const f = m.fund;
+      if (!f || f.netMargin === null || f.netMargin3y === null) return null;
+      if (f.netMargin3y <= 0) return f.netMargin > 0;
+      return f.netMargin >= (f.netMargin3y * 2) / 3;
+    },
+    why: (m) =>
+      `margem ${pct(m.fund?.netMargin ?? 0)} contra ${pct(m.fund?.netMargin3y ?? 0)} de média`,
+  },
+  {
+    id: "health-pl",
+    kinds: STOCKS,
+    label: "P/L abaixo da média dos últimos 5 anos (barata em relação a ela mesma)",
+    test: (m) => {
+      const f = m.fund;
+      if (!f || f.pl === null || f.plAvg5 === null) return null;
+      return f.pl > 0 && f.pl < f.plAvg5;
+    },
+    why: (m) =>
+      `P/L ${(m.fund?.pl ?? 0).toFixed(1).replace(".", ",")} acima da média de ${(m.fund?.plAvg5 ?? 0).toFixed(1).replace(".", ",")}`,
+  },
+  {
     id: "fii-paid-12",
     kinds: ["fii"],
     label: "FIIs: pagou rendimento em todos os últimos 12 meses",
@@ -151,13 +228,15 @@ export const DIP_RULES: DipRule[] = [
 ];
 
 /** Still to come, shown as pending. */
-export const PENDING_RULES = [
-  "Lucro positivo nos últimos 12 meses e em 4 dos últimos 5 anos",
-  "ROE de 10% ou mais",
-  "Dívida líquida / EBITDA até 2,5 (exceto bancos e seguradoras)",
-  "Margem líquida sem queda de mais de 1/3 sobre a média de 3 anos",
-  "P/L abaixo da média dos últimos 5 anos",
-  "FIIs: P/VP até 0,95",
+export const PENDING_RULES = ["FIIs: P/VP até 0,95 (informe mensal dos fundos na CVM)"];
+
+/** The health rules, counted in the "Saúde" column. */
+export const HEALTH_RULES = [
+  "health-profit",
+  "health-roe",
+  "health-debt",
+  "health-margin",
+  "health-pl",
 ];
 
 export interface DipResult {

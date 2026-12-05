@@ -10,6 +10,7 @@ import {
   refreshEventsAction,
   refreshBcbAction,
   refreshCashHistoryAction,
+  refreshCvmAction,
   sendDigestAction,
   type ActionState,
 } from "./actions";
@@ -137,6 +138,18 @@ export function RefreshCashHistoryForm() {
     <form action={action}>
       <button type="submit" disabled={pending}>
         Carregar histórico de proventos (5 anos)
+      </button>
+      <Result state={state} pending={pending} />
+    </form>
+  );
+}
+
+export function RefreshCvmForm() {
+  const [state, action, pending] = useActionState(refreshCvmAction, null);
+  return (
+    <form action={action}>
+      <button type="submit" disabled={pending}>
+        Carregar balanços da CVM
       </button>
       <Result state={state} pending={pending} />
     </form>

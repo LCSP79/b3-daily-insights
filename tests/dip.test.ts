@@ -22,6 +22,21 @@ const base: DipMetrics = {
   monthsPaid12: null,
   lastVsAverage: null,
   bazinCeiling: 15,
+  fund: {
+    dtRefer: "2026-09-30",
+    financial: false,
+    netIncomeTtm: 100,
+    netDebt: 50,
+    pl: 6,
+    pvp: 1,
+    evEbitda: 4,
+    roe: 0.15,
+    netDebtEbitda: 1,
+    netMargin: 0.1,
+    netMargin3y: 0.12,
+    plAvg5: 8,
+    profitableYears: 5,
+  },
   dividendYield12m: 0.08,
   return3m: -0.2,
   return6m: -0.25,
@@ -164,5 +179,37 @@ describe("dividend history in today's share basis", () => {
       thisYear: 2026,
     });
     expect(r.dyByYear).toEqual([null]);
+  });
+});
+
+describe("health rules from the financial statements", () => {
+  const f = base.fund!;
+  const failed = (fund: Partial<typeof f>) =>
+    evaluateDip({ ...base, fund: { ...f, ...fund } }, today).failed;
+  it("passes a profitable, cheap, moderately indebted company", () => {
+    expect(evaluateDip(base, today).passes).toBe(true);
+  });
+  it("explains each health failure", () => {
+    expect(failed({ netIncomeTtm: -1 })).toEqual(["prejuízo nos últimos 12 meses"]);
+    expect(failed({ profitableYears: 3 })).toEqual(["lucro em só 3 dos últimos 5 anos"]);
+    expect(failed({ roe: 0.08 })).toEqual(["ROE 8,0%"]);
+    expect(failed({ netDebtEbitda: 3.2 })).toEqual(["dívida líquida 3,2× o EBITDA"]);
+    expect(failed({ netMargin: 0.07 })).toEqual(["margem 7,0% contra 12,0% de média"]);
+    expect(failed({ pl: 9 })).toEqual(["P/L 9,0 acima da média de 8,0"]);
+  });
+  it("skips debt for banks and companies with net cash", () => {
+    expect(failed({ financial: true, netDebtEbitda: null, netDebt: null })).toEqual([]);
+    expect(failed({ netDebt: -10, netDebtEbitda: -0.5 })).toEqual([]);
+  });
+  it("treats missing statements as missing data, not a pass", () => {
+    const r = evaluateDip({ ...base, fund: null }, today);
+    expect(r.passes).toBe(false);
+    expect(r.missingIds).toEqual([
+      "health-profit",
+      "health-roe",
+      "health-debt",
+      "health-margin",
+      "health-pl",
+    ]);
   });
 });

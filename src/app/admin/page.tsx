@@ -18,6 +18,7 @@ import {
   ImportSeedForm,
   RefreshBcbForm,
   RefreshCashHistoryForm,
+  RefreshCvmForm,
   IngestDayForm,
   IngestYearForm,
   RefreshEventsForm,
@@ -111,6 +112,16 @@ async function AdminContent() {
           resto sozinho.
         </p>
         <RefreshCashHistoryForm />
+      </section>
+
+      <section className="card">
+        <h2>Balanços da CVM</h2>
+        <p className="muted">
+          Para P/L, P/VP, EV/EBITDA e as regras de saúde: os balanços anuais (DFP) dos últimos 5
+          anos e os trimestrais (ITR) deste ano. Cada clique processa até uns 3 minutos; clique de
+          novo se faltar algum arquivo. O job diário atualiza os trimestrais toda semana.
+        </p>
+        <RefreshCvmForm />
       </section>
 
       <section className="card">

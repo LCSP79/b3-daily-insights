@@ -34,16 +34,24 @@ export const initialCompaniesUrl = (code: string) =>
 export const cashDividendsUrl = (tradingName: string, pageNumber: number) =>
   `${BASE}/GetListedCashDividends/${b64({ language: "pt-br", pageNumber, pageSize: 120, tradingName })}`;
 
-/** Trading name for an issuer code (e.g. "BBAS" → "BRASIL"), or null if not listed. */
-export async function fetchTradingName(
+/** Trading name and CVM code of an issuer (e.g. "BBAS" → "BRASIL", 1023), or null if not listed. */
+export async function fetchCompany(
   code: string,
   opts: FetchOptions = {},
-): Promise<string | null> {
+): Promise<{ tradingName: string; codeCVM: string | null } | null> {
   const body = (await getJson(initialCompaniesUrl(code), opts)) as {
-    results?: { issuingCompany?: string; tradingName?: string }[];
+    results?: { issuingCompany?: string; tradingName?: string; codeCVM?: string }[];
   };
   const hit = (body.results ?? []).find((r) => r.issuingCompany?.trim() === code);
-  return hit?.tradingName?.trim() || null;
+  const tradingName = hit?.tradingName?.trim();
+  if (!tradingName) return null;
+  const cvm = Number(hit?.codeCVM);
+  return { tradingName, codeCVM: Number.isFinite(cvm) && cvm > 0 ? String(cvm) : null };
+}
+
+/** Trading name for an issuer code (e.g. "BBAS" → "BRASIL"), or null if not listed. */
+export async function fetchTradingName(code: string, opts: FetchOptions = {}) {
+  return (await fetchCompany(code, opts))?.tradingName ?? null;
 }
 
 /** dd/mm/yyyy → yyyy; null for B3's "no date" (31/12/9999) or malformed values. */

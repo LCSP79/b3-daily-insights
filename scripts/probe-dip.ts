@@ -1,40 +1,58 @@
 /**
- * Spike: CVM open data (DFP/ITR) for P/L, P/VP and EV/EBITDA.
+ * Spike: run the CVM parser on real files and print a few companies.
  *   npx tsx scripts/probe-dip.ts
  */
-import { unzipSync, strFromU8 } from "fflate";
+import { filingsFromZip, cvmZipUrl } from "../src/server/cvm";
+import { summarize, valuation, type Filing } from "../src/core/fundamentals";
 
-const BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC";
+const COMPANIES: Record<string, { name: string; price: number }> = {
+  "9512": { name: "PETR4", price: 41.78 },
+  "1023": { name: "BBAS3", price: 15.33 },
+  "19445": { name: "CSMG3", price: 30 },
+  "4170": { name: "VALE3", price: 58.4 },
+  "19615": { name: "LREN3", price: 8.95 },
+  "906": { name: "BBDC4", price: 14.34 },
+};
 
 async function main() {
-  for (const url of [
-    `${BASE}/ITR/DADOS/itr_cia_aberta_2026.zip`,
-    `${BASE}/DFP/DADOS/dfp_cia_aberta_2025.zip`,
-  ]) {
+  const all: Filing[] = [];
+  for (const [kind, year] of [
+    ["DFP", 2021],
+    ["DFP", 2022],
+    ["DFP", 2023],
+    ["DFP", 2024],
+    ["DFP", 2025],
+    ["ITR", 2026],
+  ] as const) {
     const t0 = Date.now();
-    const res = await fetch(url);
-    const buf = new Uint8Array(await res.arrayBuffer());
+    const res = await fetch(cvmZipUrl(kind, year));
+    const zip = new Uint8Array(await res.arrayBuffer());
+    const f = filingsFromZip(kind, year, zip);
     console.log(
-      `\n=== ${url}: HTTP ${res.status}, ${(buf.length / 1e6).toFixed(1)} MB in ${Date.now() - t0} ms`,
+      `${kind} ${year}: ${f.length} filings in ${Date.now() - t0} ms, rss ${(process.memoryUsage().rss / 1e6).toFixed(0)} MB`,
     );
-    if (!res.ok) continue;
-    const files = unzipSync(buf);
-    for (const [name, data] of Object.entries(files)) {
-      const text = new TextDecoder("latin1").decode(data);
-      const lines = text.split("\n");
-      console.log(`  ${name}: ${(data.length / 1e6).toFixed(1)} MB, ${lines.length} lines`);
-      if (
-        /(DRE_con|BPP_con|BPA_con|DFC_MI_con|composicao_capital|_cia_aberta_20\d\d\.csv)/.test(name)
-      ) {
-        console.log(`    ${lines[0]}`);
-        // Petrobras (CD_CVM 9512) sample rows
-        const sample = lines
-          .filter((l) => l.includes(";009512;") || l.includes(";9512;"))
-          .slice(0, 6);
-        for (const l of sample) console.log(`    ${l.slice(0, 300)}`);
-      }
-    }
-    void strFromU8;
+    all.push(...f.filter((x) => COMPANIES[x.cvm]));
+  }
+  for (const [cvm, c] of Object.entries(COMPANIES)) {
+    const mine = all.filter((f) => f.cvm === cvm);
+    const latest = mine.sort((a, b) => a.dtRefer.localeCompare(b.dtRefer)).at(-1);
+    console.log(`\n${c.name} (${cvm}) latest`, JSON.stringify(latest));
+    const s = summarize(mine);
+    if (!s) continue;
+    console.log(
+      "  summary",
+      JSON.stringify({ ...s, annual: s.annual.map((a) => [a.year, a.netIncome, a.shares]) }),
+    );
+    console.log(
+      "  valuation",
+      JSON.stringify(
+        valuation(
+          s,
+          c.price,
+          s.annual.map(() => c.price),
+        ),
+      ),
+    );
   }
 }
 main();

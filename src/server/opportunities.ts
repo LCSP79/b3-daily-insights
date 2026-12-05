@@ -4,6 +4,7 @@ import { addDays, nextTradingDay, tradingDaysBetween } from "@/core/calendar";
 import { issuerCode, type CorporateEvent } from "@/core/corporate-events";
 import {
   evaluateDip,
+  type DipFundamentals,
   historyYields,
   lastVsAverage,
   monthsWithCash,
@@ -12,14 +13,16 @@ import {
   type DipResult,
 } from "@/core/dip";
 import { computePositions, openPositions } from "@/core/positions";
+import { summarize, valuation } from "@/core/fundamentals";
 import type { ScreenResult } from "@/core/screen";
 import { eventsForTickers, toActions } from "./jobs";
-import { fetchCashHistory, fetchTradingName, shareClassOf } from "./b3-history";
+import { fetchCashHistory, fetchCompany, shareClassOf } from "./b3-history";
 import {
   COLLECTIONS,
   fetchedIssuers,
   getBars,
   getCashHistories,
+  loadFilings,
   CASH_HISTORY_VERSION,
   saveCashHistory,
   cashHistoryToRefresh,
@@ -87,13 +90,15 @@ export async function refreshCashHistory(
   for (const code of todo) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     try {
-      const name = await fetchTradingName(code, { fetchImpl: opts.fetchImpl });
+      const company = await fetchCompany(code, { fetchImpl: opts.fetchImpl });
+      const name = company?.tradingName;
       if (!name) {
         await saveCashHistory(db, code, { tradingName: null, cashHistoryStatus: "not_found" });
       } else {
         const h = await fetchCashHistory(name, sinceYear, { fetchImpl: opts.fetchImpl });
         await saveCashHistory(db, code, {
           tradingName: name,
+          codeCVM: company?.codeCVM ?? null,
           cashYears: h.years,
           cashByType: h.byType,
           cashEvents: h.events,
@@ -202,6 +207,45 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   const yearAgo = addDays(sessionDate, -365);
   const yearEnd = `${Number(sessionDate.slice(0, 4)) - 1}-12-31`;
 
+  // Last close of each closed year (five years back): the last bar in the final
+  // weeks of December (B3 skips the last business day of the year, which varies).
+  const decBars = (
+    await Promise.all(
+      [5, 4, 3, 2, 1].map((k) =>
+        getBars(db, `${thisYear - k}-12-10`, `${thisYear - k}-12-31`, tickers),
+      ),
+    )
+  ).flat();
+  const yearEndClose = new Map<string, { date: string; close: number }>();
+  for (const b of decBars) {
+    const k = `${b.ticker}|${b.date.slice(0, 4)}`;
+    const cur = yearEndClose.get(k);
+    if (!cur || b.date > cur.date) yearEndClose.set(k, { date: b.date, close: b.close });
+  }
+
+  // Financial statements (CVM) of the companies behind the stocks.
+  const cvmOf = (t: string) => allHistories.get(issuerCode(t))?.codeCVM ?? null;
+  const filings = await loadFilings(db, [
+    ...new Set(tickers.map(cvmOf).filter((c): c is string => Boolean(c))),
+  ]);
+  const fundamentalsOf = (t: string, price: number): DipFundamentals | null => {
+    const cvm = cvmOf(t);
+    const f = cvm ? summarize(filings.get(cvm) ?? []) : null;
+    if (!f || price <= 0) return null;
+    const v = valuation(
+      f,
+      price,
+      f.annual.map((a) => yearEndClose.get(`${t}|${a.year}`)?.close ?? null),
+    );
+    return {
+      dtRefer: f.dtRefer,
+      financial: f.financial,
+      netIncomeTtm: f.netIncomeTtm,
+      netDebt: f.netDebt,
+      ...v,
+    };
+  };
+
   const results: DipRow[] = [];
   for (const t of tickers) {
     const a = byTicker.get(t)!;
@@ -264,6 +308,7 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       kind: a.kind as DipKind,
       close,
       bazinCeiling: avgCash5 === null ? null : avgCash5 / BAZIN_YIELD,
+      fund: a.kind === "fii" ? null : fundamentalsOf(t, close),
       avgVolume20d: avgVolume.get(t) ?? null,
       listedSince: a.firstSeen ?? null,
       inRecovery: a.bdi ? RECOVERY_BDI.has(a.bdi) : null,
@@ -322,26 +367,6 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   // Yearly DY for the rows shown (passing assets and holdings).
   const dyYears = [4, 3, 2, 1, 0].map((k) => thisYear - k);
   const shown = [...hits, ...heldOthers];
-  // Last close of each closed year: the last bar in the final weeks of December
-  // (B3 skips the last business day of the year, which varies).
-  const decBars = (
-    await Promise.all(
-      dyYears.slice(0, -1).map((y) =>
-        getBars(
-          db,
-          `${y}-12-10`,
-          `${y}-12-31`,
-          shown.map((x) => x.metrics.ticker),
-        ),
-      ),
-    )
-  ).flat();
-  const yearEndClose = new Map<string, { date: string; close: number }>();
-  for (const b of decBars) {
-    const k = `${b.ticker}|${b.date.slice(0, 4)}`;
-    const cur = yearEndClose.get(k);
-    if (!cur || b.date > cur.date) yearEndClose.set(k, { date: b.date, close: b.close });
-  }
   const histories = await getCashHistories(db, [
     ...new Set(shown.map((x) => issuerCode(x.metrics.ticker))),
   ]);

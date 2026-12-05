@@ -4,6 +4,7 @@ import type { CotahistQuote } from "@/core/cotahist";
 import type { Transaction } from "@/core/positions";
 import type { CorporateEvent } from "@/core/corporate-events";
 import type { FixedIncomeLot } from "@/core/fixed-income";
+import type { Filing } from "@/core/fundamentals";
 
 /**
  * MongoDB layer. Atlas free tier: 512 MB including indexes and about 100
@@ -25,6 +26,7 @@ export const COLLECTIONS = {
   valuations: "valuations",
   settings: "settings",
   manualReceivables: "manual_receivables",
+  fundamentals: "fundamentals",
 } as const;
 
 /** One session's prices for one ticker. Prices are raw (unadjusted). */
@@ -90,12 +92,14 @@ export interface IssuerDoc {
   events?: number;
   /** Long proventos history (B3 cash-dividend list), for "paid in 4 of 5 years". */
   tradingName?: string | null;
+  /** CVM registration code, for the financial statements. */
+  codeCVM?: string | null;
   cashYears?: number[];
   /** Cash per share by share class and year (B3 cash-dividend list). */
   cashByType?: Record<string, Record<string, number>>;
   /** Each cash event (data-com, share class, value as declared). */
   cashEvents?: { d: string; t: string; v: number }[];
-  /** 3 = carries cashEvents. */
+  /** 4 = carries cashEvents and codeCVM. */
   cashHistoryVersion?: number;
   cashHistoryFetched?: Date;
   cashHistoryStatus?: "ok" | "not_found" | "error";
@@ -720,7 +724,7 @@ export async function loadManualReceivables(db: Db) {
   return db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables).find().toArray();
 }
 
-export const CASH_HISTORY_VERSION = 3;
+export const CASH_HISTORY_VERSION = 4;
 
 /** Years with cash proventos per issuer code, where the long history is loaded. */
 export async function getCashYears(db: Db, codes: readonly string[]) {
@@ -733,7 +737,7 @@ export async function getCashHistories(db: Db, codes: readonly string[]) {
     .collection<IssuerDoc>(COLLECTIONS.issuers)
     .find(
       { _id: { $in: [...codes] }, cashHistoryStatus: "ok" },
-      { projection: { cashYears: 1, cashByType: 1, cashEvents: 1 } },
+      { projection: { cashYears: 1, cashByType: 1, cashEvents: 1, codeCVM: 1 } },
     )
     .toArray();
   return new Map(docs.map((d) => [d._id, d]));
@@ -745,6 +749,7 @@ export async function saveCashHistory(
   update: Pick<
     IssuerDoc,
     | "tradingName"
+    | "codeCVM"
     | "cashYears"
     | "cashByType"
     | "cashEvents"
@@ -779,4 +784,43 @@ export async function cashHistoryToRefresh(db: Db, codes: readonly string[], sta
     ).map((d) => d._id),
   );
   return codes.filter((c) => !fresh.has(c));
+}
+
+/* ------------------------------------------------------------------ */
+/* CVM filings (fundamentals)                                          */
+/* ------------------------------------------------------------------ */
+
+export type FilingDoc = Filing & { _id: string; savedAt: Date };
+
+export async function saveFilings(db: Db, filings: readonly Filing[]) {
+  if (filings.length === 0) return 0;
+  const now = new Date();
+  const ops = filings.map((f) => ({
+    replaceOne: {
+      filter: { _id: `${f.cvm}|${f.dtRefer}|${f.kind}` },
+      replacement: { ...f, _id: `${f.cvm}|${f.dtRefer}|${f.kind}`, savedAt: now },
+      upsert: true,
+    },
+  }));
+  for (let i = 0; i < ops.length; i += BATCH)
+    await db.collection<FilingDoc>(COLLECTIONS.fundamentals).bulkWrite(ops.slice(i, i + BATCH), {
+      ordered: false,
+    });
+  return filings.length;
+}
+
+export async function loadFilings(db: Db, cvms: readonly string[]) {
+  const docs = await db
+    .collection<FilingDoc>(COLLECTIONS.fundamentals)
+    .find({ cvm: { $in: [...cvms] } })
+    .toArray();
+  const out = new Map<string, Filing[]>();
+  for (const { _id, savedAt, ...f } of docs) {
+    void _id;
+    void savedAt;
+    let list = out.get(f.cvm);
+    if (!list) out.set(f.cvm, (list = []));
+    list.push(f);
+  }
+  return out;
 }

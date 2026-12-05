@@ -33,6 +33,16 @@ export interface OpportunityRow {
   avgCash5: number | null;
   /** Bazin ceiling price (average ÷ 6%). */
   bazinCeiling: number | null;
+  /** Multiples and health from CVM filings (stocks). */
+  pl: number | null;
+  pvp: number | null;
+  evEbitda: number | null;
+  roe: number | null;
+  netDebtEbitda: number | null;
+  netMargin: number | null;
+  plAvg5: number | null;
+  /** Health rules passed of those with data; null without statements. */
+  health: { passed: number; total: number; dtRefer: string } | null;
 }
 
 interface Column {
@@ -53,6 +63,10 @@ const volume = (v: number) =>
 const sign = (v: number | null) => (v === null || v === 0 ? "" : v > 0 ? "up" : "down");
 const signed = (v: number | null) =>
   v === null ? "—" : <span className={sign(v)}>{formatSignedPct(v)}</span>;
+const one = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const two = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const x1 = (v: number) => one.format(v);
+const x2 = (v: number) => two.format(v);
 const pp = (v: number) => `${v > 0 ? "+" : ""}${mi.format(v * 100)} p.p.`;
 
 const BASE_COLUMNS: Column[] = [
@@ -192,13 +206,80 @@ const BASE_COLUMNS: Column[] = [
     render: (r) => signed(r.return12m),
   },
   {
-    key: "health",
-    label: "Saúde (balanços)",
+    key: "pl",
+    label: "P/L",
+    title: "Preço ÷ lucro por ação dos últimos 12 meses (balanços da CVM)",
+    numeric: true,
+    value: (r) => r.pl,
+    render: (r) => (r.pl === null ? "—" : r.pl < 0 ? "neg." : x1(r.pl)),
+  },
+  {
+    key: "plAvg5",
+    label: "P/L médio 5a",
+    title: "Média do P/L no fim de cada um dos últimos 5 anos (anos com lucro)",
+    numeric: true,
+    value: (r) => r.plAvg5,
+    render: (r) => (r.plAvg5 === null ? "—" : x1(r.plAvg5)),
+  },
+  {
+    key: "pvp",
+    label: "P/VP",
+    title: "Preço ÷ valor patrimonial por ação",
+    numeric: true,
+    value: (r) => r.pvp,
+    render: (r) => (r.pvp === null ? "—" : x2(r.pvp)),
+  },
+  {
+    key: "evEbitda",
+    label: "EV/EBITDA",
     title:
-      "Lucro, ROE, dívida, margem e P/L (P/VP nos FIIs): entram quando os balanços da CVM forem carregados",
-    numeric: false,
-    value: () => null,
-    render: () => <span className="muted">pendente</span>,
+      "(Valor de mercado + dívida líquida) ÷ EBITDA dos últimos 12 meses. Não se aplica a bancos e seguradoras",
+    numeric: true,
+    value: (r) => r.evEbitda,
+    render: (r) => (r.evEbitda === null ? "—" : x1(r.evEbitda)),
+  },
+  {
+    key: "roe",
+    label: "ROE",
+    title: "Lucro dos últimos 12 meses ÷ patrimônio líquido",
+    numeric: true,
+    desc: true,
+    value: (r) => r.roe,
+    render: (r) => (r.roe === null ? "—" : formatPct(r.roe)),
+  },
+  {
+    key: "netDebtEbitda",
+    label: "Dív. líq./EBITDA",
+    title: "Dívida líquida ÷ EBITDA dos últimos 12 meses (negativo = caixa líquido)",
+    numeric: true,
+    value: (r) => r.netDebtEbitda,
+    render: (r) => (r.netDebtEbitda === null ? "—" : x1(r.netDebtEbitda)),
+  },
+  {
+    key: "netMargin",
+    label: "Margem líq.",
+    title: "Lucro ÷ receita dos últimos 12 meses",
+    numeric: true,
+    desc: true,
+    value: (r) => r.netMargin,
+    render: (r) => (r.netMargin === null ? "—" : formatPct(r.netMargin)),
+  },
+  {
+    key: "health",
+    label: "Saúde",
+    title:
+      "Regras de saúde cumpridas: lucro, ROE, dívida, margem e P/L contra a própria média (balanços da CVM)",
+    numeric: true,
+    desc: true,
+    value: (r) => (r.health ? r.health.passed / Math.max(1, r.health.total) : null),
+    render: (r) =>
+      r.health ? (
+        <span title={`Balanço de ${r.health.dtRefer.split("-").reverse().join("/")}`}>
+          {r.health.passed}/{r.health.total}
+        </span>
+      ) : (
+        <span className="muted">sem balanço</span>
+      ),
   },
   {
     key: "why",
