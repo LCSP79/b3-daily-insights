@@ -312,12 +312,35 @@ export interface Valuation {
  * approximation of Status Invest and Investidor10). `yearEndPrices` are the
  * raw closes at each annual year end, same order as `f.annual`.
  */
+/**
+ * CVM's share counts come in units for some companies and in thousands for
+ * others (even the same company across years). Pick the scale that gives a
+ * plausible price-to-book (0,05 to 50); if both or neither do, the one
+ * closer to 1. Without equity, trust the number as filed.
+ */
+export function shareScale(price: number, equity: number | null, shares: number): 1 | 1000 {
+  if (!equity || equity <= 0 || price <= 0 || shares <= 0) return 1;
+  const pvp = (s: number) => price / (equity / (shares * s));
+  const ok = (v: number) => v >= 0.05 && v <= 50;
+  const a = pvp(1);
+  const b = pvp(1000);
+  if (ok(a) !== ok(b)) return ok(a) ? 1 : 1000;
+  return Math.abs(Math.log(a)) <= Math.abs(Math.log(b)) ? 1 : 1000;
+}
+
+/** Bring a year's filed share count to the same scale as the latest normalized count. */
+function alignShares(filed: number | null, latest: number | null): number | null {
+  if (!filed || !latest) return filed;
+  const ratio = latest / filed;
+  return ratio > 300 ? filed * 1000 : ratio < 1 / 300 ? filed / 1000 : filed;
+}
+
 export function valuation(
   f: Fundamentals,
   price: number,
   yearEndPrices: readonly (number | null)[],
 ): Valuation {
-  const shares = f.shares;
+  const shares = f.shares ? f.shares * shareScale(price, f.equity, f.shares) : null;
   const lpa = shares && f.netIncomeTtm !== null ? f.netIncomeTtm / shares : null;
   const vpa = shares && f.equity !== null ? f.equity / shares : null;
   const marketCap = shares ? price * shares : null;
@@ -329,8 +352,9 @@ export function valuation(
   const pls = f.annual
     .map((a, i) => {
       const p = yearEndPrices[i];
-      if (!p || a.netIncome === null || !a.shares || a.netIncome <= 0) return null;
-      return p / (a.netIncome / a.shares);
+      const n = alignShares(a.shares, shares);
+      if (!p || a.netIncome === null || !n || a.netIncome <= 0) return null;
+      return p / (a.netIncome / n);
     })
     .filter((v): v is number => v !== null);
   const withData = f.annual.filter((a) => a.netIncome !== null);

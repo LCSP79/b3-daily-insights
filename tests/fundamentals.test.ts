@@ -272,3 +272,32 @@ describe("CVM zip", () => {
     expect(two.netIncome).toBe(7_000); // individual only
   });
 });
+
+describe("share counts filed in units or thousands", () => {
+  it("picks the scale that makes the price-to-book plausible", async () => {
+    const { shareScale } = await import("@/core/fundamentals");
+    // Copasa: equity R$ 9,09 bi, 379.181 (thousands) shares, price R$ 30 → P/VP 1,25
+    expect(shareScale(30, 9_092_225_000, 379_181)).toBe(1000);
+    // Petrobras files units: 12,9 bi shares, equity R$ 505 bi, price R$ 41,78 → P/VP 1,07
+    expect(shareScale(41.78, 504_698_000_000, 12_888_732_761)).toBe(1);
+  });
+
+  it("applies the scale to multiples and to each year's share count", () => {
+    const f = {
+      dtRefer: "2026-09-30",
+      financial: false,
+      netIncomeTtm: 1_267_950_000,
+      revenueTtm: 8_971_840_000,
+      ebitdaTtm: 3_042_118_000,
+      equity: 9_092_225_000,
+      netDebt: 8_089_264_000,
+      shares: 379_181,
+      annual: [{ year: 2025, netIncome: 1_415_744_000, revenue: 9e9, shares: 379_181 }],
+    };
+    const v = valuation(f, 30, [32]);
+    expect(v.pl).toBeCloseTo(30 / (1_267_950_000 / 379_181_000), 6); // ≈ 8,97
+    expect(v.pvp).toBeCloseTo(1.251, 3);
+    expect(v.evEbitda).toBeCloseTo((30 * 379_181_000 + 8_089_264_000) / 3_042_118_000, 6);
+    expect(v.plAvg5).toBeNull(); // fewer than 3 years
+  });
+});
