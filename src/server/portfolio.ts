@@ -153,7 +153,8 @@ export async function importPhase3Seeds(
 /* Dashboard                                                           */
 /* ------------------------------------------------------------------ */
 
-export type AllocationKey = "stock" | "fii" | "etf" | "crypto" | "fixed_income" | "cash";
+export type AllocationKey =
+  "stock" | "fii" | "etf" | "crypto" | "fixed_income" | "cash" | "receivable";
 
 export const ALLOCATION_LABELS: Record<AllocationKey, string> = {
   stock: "Ações",
@@ -161,7 +162,8 @@ export const ALLOCATION_LABELS: Record<AllocationKey, string> = {
   etf: "ETFs",
   crypto: "Cripto",
   fixed_income: "Renda fixa",
-  cash: "Saldo e proventos a receber",
+  cash: "Saldo em conta",
+  receivable: "Proventos a receber",
 };
 
 export interface MonthPoint {
@@ -179,6 +181,7 @@ export interface AccountSummary {
   marketValue: number;
   fixedIncome: number;
   cash: number;
+  receivable: number;
   contributed: number;
   gain: number;
   weight: number;
@@ -189,6 +192,7 @@ export function summarizeAccounts(
   rows: readonly { account: string; marketValue: number }[],
   fixedIncome: readonly { lot: { account: string; product: string }; value: number }[],
   flows: readonly { account: string; amount: number }[],
+  receivables: readonly { account: string; net: number }[] = [],
 ): AccountSummary[] {
   const map = new Map<string, AccountSummary>();
   const get = (account: string) => {
@@ -200,6 +204,7 @@ export function summarizeAccounts(
         marketValue: 0,
         fixedIncome: 0,
         cash: 0,
+        receivable: 0,
         contributed: 0,
         gain: 0,
         weight: 0,
@@ -214,10 +219,11 @@ export function summarizeAccounts(
     else get(f.lot.account).fixedIncome += f.value;
   }
   for (const f of flows) get(f.account).contributed += f.amount;
+  for (const r of receivables) get(r.account).receivable += r.net;
   const list = [...map.values()];
-  const total = list.reduce((s, a) => s + a.marketValue + a.fixedIncome + a.cash, 0);
+  const total = list.reduce((s, a) => s + a.marketValue + a.fixedIncome + a.cash + a.receivable, 0);
   for (const a of list) {
-    a.value = a.marketValue + a.fixedIncome + a.cash;
+    a.value = a.marketValue + a.fixedIncome + a.cash + a.receivable;
     a.gain = a.value - a.contributed;
     a.weight = total > 0 ? a.value / total : 0;
   }
@@ -369,8 +375,17 @@ export async function buildDashboard(
     add(k, c.marketValue);
   }
   add("fixed_income", fixedIncomeTotal);
-  add("cash", cash + receivablesTotal);
-  const order: AllocationKey[] = ["fixed_income", "stock", "fii", "etf", "crypto", "cash"];
+  add("cash", cash);
+  add("receivable", receivablesTotal);
+  const order: AllocationKey[] = [
+    "fixed_income",
+    "stock",
+    "fii",
+    "etf",
+    "crypto",
+    "cash",
+    "receivable",
+  ];
   const allocation = order
     .filter((k) => (byKey.get(k) ?? 0) > 0)
     .map((k) => ({
@@ -403,13 +418,11 @@ export async function buildDashboard(
 
   const byAccount = summarizeAccounts(
     holdings.rows,
-    [
-      ...fi,
-      ...receivables.map((r) => ({ lot: { account: r.account, product: "Saldo" }, value: r.net })),
-    ],
+    fi,
     flowDocs
       .filter((f) => f.date <= session)
       .map((f) => ({ account: f.account, amount: f.type === "retirada" ? -f.amount : f.amount })),
+    receivables,
   );
 
   const upcoming = holdingsView.upcomingDistributions

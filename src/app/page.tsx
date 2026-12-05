@@ -240,7 +240,8 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                         {[
                           a.marketValue ? `renda variável ${formatBRL(a.marketValue)}` : null,
                           a.fixedIncome ? `renda fixa ${formatBRL(a.fixedIncome)}` : null,
-                          a.cash ? `saldo e proventos ${formatBRL(a.cash)}` : null,
+                          a.cash ? `saldo ${formatBRL(a.cash)}` : null,
+                          a.receivable ? `proventos a receber ${formatBRL(a.receivable)}` : null,
                         ]
                           .filter(Boolean)
                           .join(" · ")}

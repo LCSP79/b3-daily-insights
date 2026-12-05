@@ -9,6 +9,7 @@ export const ALLOCATION_COLORS: Record<AllocationKey, { color: string; darkInk?:
   etf: { color: "var(--s4)", darkInk: true },
   crypto: { color: "var(--s5)" },
   cash: { color: "var(--s7)" },
+  receivable: { color: "var(--s6)" },
 };
 
 interface Part {
