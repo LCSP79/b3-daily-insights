@@ -335,7 +335,32 @@ export interface UpcomingDistribution {
 }
 
 /** B3 and crypto holdings on a session: position table, insights and events. */
-export async function buildHoldings(db: Db, sessionDate: string, opts: { account?: string } = {}) {
+export interface Receivable {
+  ticker: string;
+  account: string;
+  cashKind: string;
+  dataCom: string;
+  paymentDate?: string;
+  units: number;
+  gross: number;
+  /** After the 15% withheld on JCP; other proventos are exempt. */
+  net: number;
+}
+
+export const JCP_WITHHOLDING = 0.15;
+
+export async function buildHoldings(
+  db: Db,
+  sessionDate: string,
+  opts: {
+    account?: string;
+    /**
+     * Proventos paid after this date are not in the account cash figure yet,
+     * so they count as receivable. Defaults to the session.
+     */
+    cashAsOf?: string;
+  } = {},
+) {
   const stored = await loadTransactions(db);
   const tickers = [...new Set(stored.map((t) => t.ticker))];
   const events = await eventsForTickers(db, tickers);
@@ -367,7 +392,10 @@ export async function buildHoldings(db: Db, sessionDate: string, opts: { account
   }
 
   // Income received: units held at each data-com × value per unit (gross).
+  // Those not paid yet (or paid after the cash figure's date) are receivable.
   const incomeReceived = new Map<string, number>();
+  const receivables: Receivable[] = [];
+  const cashAsOf = opts.cashAsOf ?? sessionDate;
   for (const p of positions) {
     let total = 0;
     for (const e of events.get(p.ticker) ?? []) {
@@ -381,7 +409,24 @@ export async function buildHoldings(db: Db, sessionDate: string, opts: { account
       const atDataCom = computePositions(transactions, { asOf: e.dataCom }).find(
         (x) => x.ticker === p.ticker && x.account === p.account,
       );
-      total += (atDataCom?.quantity ?? 0) * e.amount;
+      const units = atDataCom?.quantity ?? 0;
+      total += units * e.amount;
+      const pending = e.paymentDate
+        ? e.paymentDate > cashAsOf
+        : e.dataCom > addDays(sessionDate, -60);
+      if (pending && units > 0) {
+        const gross = units * e.amount;
+        receivables.push({
+          ticker: p.ticker,
+          account: p.account,
+          cashKind: e.cashKind,
+          dataCom: e.dataCom,
+          paymentDate: e.paymentDate,
+          units,
+          gross,
+          net: e.cashKind === "jcp" ? gross * (1 - JCP_WITHHOLDING) : gross,
+        });
+      }
     }
     if (total > 0) incomeReceived.set(p.ticker, total);
   }
@@ -425,6 +470,9 @@ export async function buildHoldings(db: Db, sessionDate: string, opts: { account
     transactions,
     events,
     upcomingDistributions: upcomingDistributions as UpcomingDistribution[],
+    receivables: receivables.sort((a, b) =>
+      (a.paymentDate ?? "9").localeCompare(b.paymentDate ?? "9"),
+    ),
   };
 }
 

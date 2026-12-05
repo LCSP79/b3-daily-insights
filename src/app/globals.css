@@ -599,3 +599,12 @@ table.sortable th .sort-mark {
 .filters .toggle {
   margin-bottom: 0;
 }
+
+.link-button {
+  background: none;
+  color: var(--accent);
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: underline;
+}

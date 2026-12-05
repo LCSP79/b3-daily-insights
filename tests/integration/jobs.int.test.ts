@@ -320,7 +320,11 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     // Acceptance (PLAN §4.10): CDI shadow on 04/12/2026 within R$ 1 of the workbook.
     expect(Math.abs(d.shadow!.value - 279_633.99)).toBeLessThan(1);
     expect(d.fixedIncomeTotal + d.cash).toBeCloseTo(174_640.05 + 2_515.77, 2);
-    expect(d.total).toBeCloseTo(d.holdings.total.marketValue + d.fixedIncomeTotal + d.cash, 6);
+    expect(d.total).toBeCloseTo(
+      d.holdings.total.marketValue + d.fixedIncomeTotal + d.cash + d.receivablesTotal,
+      6,
+    );
+    expect(d.receivables.every((r) => r.net > 0 && r.net <= r.gross)).toBe(true);
     expect(d.reserve!.months).toBeGreaterThan(0);
     expect(d.allocation.reduce((s, a) => s + a.weight, 0)).toBeCloseTo(1, 9);
     expect(d.byAccount.map((a) => a.account).sort()).toEqual(["Binance", "XP"]);

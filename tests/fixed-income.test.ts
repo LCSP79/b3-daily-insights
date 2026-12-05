@@ -79,3 +79,19 @@ describe("day and last-month gains", () => {
     expect(v.lastMonthGain).toBeCloseTo(13_385.96 / f ** 4 - 13_000, 6);
   });
 });
+
+describe("income tax at maturity", () => {
+  it("uses the regressive table on the application→maturity period; LCA/LCI exempt", async () => {
+    const { irRateAtMaturity } = await import("@/core/fixed-income");
+    const byIssuer = (i: string) => lots.find((l) => l.issuer === i)!;
+    expect(irRateAtMaturity(byIssuer("Banco XP"))).toBe(0.15); // 09/03/26 → 08/03/28, 730 days
+    expect(irRateAtMaturity(byIssuer("Banco Volkswagen"))).toBe(0.175); // 365 days
+    expect(irRateAtMaturity(byIssuer("Banco Inter"))).toBe(0); // LCI
+    expect(
+      irRateAtMaturity({ taxExempt: false, applicationDate: "2026-01-01", maturity: "2026-06-30" }),
+    ).toBe(0.225);
+    expect(
+      irRateAtMaturity({ taxExempt: false, applicationDate: "2026-01-01", maturity: "2026-12-27" }),
+    ).toBe(0.2);
+  });
+});

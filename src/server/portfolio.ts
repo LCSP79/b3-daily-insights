@@ -12,7 +12,7 @@ import { audPerBrl, focusRatePath, OWNER_PLAN, project, reserveMonths } from "@/
 import type { DailyPosition } from "@/core/report";
 import type { Insight } from "@/core/insights";
 import { fetchCdi, fetchFocusSelic, fetchPtaxAud, type FetchOptions, type FocusSelic } from "./bcb";
-import { buildHoldings, type UpcomingDistribution } from "./jobs";
+import { buildHoldings, type Receivable, type UpcomingDistribution } from "./jobs";
 import {
   ensureSchema,
   getCdi,
@@ -161,7 +161,7 @@ export const ALLOCATION_LABELS: Record<AllocationKey, string> = {
   etf: "ETFs",
   crypto: "Cripto",
   fixed_income: "Renda fixa",
-  cash: "Saldo em conta",
+  cash: "Saldo e proventos a receber",
 };
 
 export interface MonthPoint {
@@ -232,6 +232,9 @@ export interface Dashboard {
   fixedIncome: (LotValue & { label: string })[];
   fixedIncomeTotal: number;
   cash: number;
+  /** Proventos with data-com passed and not yet in the cash figure (net of JCP tax). */
+  receivables: Receivable[];
+  receivablesTotal: number;
   total: number;
   contributed: number;
   gain: number;
@@ -277,9 +280,14 @@ export async function buildDashboard(
   const account = opts.account;
   const inAccount = (a: string) => !account || a === account;
 
-  const [holdingsView, allLots, allFlows, cdi, valuations, audDoc] = await Promise.all([
-    buildHoldings(db, session, { account }),
-    loadFixedIncome(db),
+  const allLots = await loadFixedIncome(db);
+  // Proventos paid after XP's cash figure are not in it yet: count them as receivable.
+  const cashDates = allLots
+    .filter((l) => l.product === "Saldo" && l.lastValueDate)
+    .map((l) => l.lastValueDate!);
+  const cashAsOf = cashDates.length ? cashDates.sort()[0]! : session;
+  const [holdingsView, allFlows, cdi, valuations, audDoc] = await Promise.all([
+    buildHoldings(db, session, { account, cashAsOf }),
     loadCashFlows(db),
     getCdi(db, HISTORY_START),
     loadValuations(db),
@@ -302,7 +310,9 @@ export async function buildDashboard(
     notes.push("Renda fixa ainda não importada (Administração → Carteira).");
 
   const holdings = holdingsView.position;
-  const total = holdings.total.marketValue + fixedIncomeTotal + cash;
+  const receivables = holdingsView.receivables;
+  const receivablesTotal = receivables.reduce((s, r) => s + r.net, 0);
+  const total = holdings.total.marketValue + fixedIncomeTotal + cash + receivablesTotal;
 
   const flows: CashFlow[] = flowDocs
     .filter((f) => f.date <= session)
@@ -359,7 +369,7 @@ export async function buildDashboard(
     add(k, c.marketValue);
   }
   add("fixed_income", fixedIncomeTotal);
-  add("cash", cash);
+  add("cash", cash + receivablesTotal);
   const order: AllocationKey[] = ["fixed_income", "stock", "fii", "etf", "crypto", "cash"];
   const allocation = order
     .filter((k) => (byKey.get(k) ?? 0) > 0)
@@ -393,7 +403,10 @@ export async function buildDashboard(
 
   const byAccount = summarizeAccounts(
     holdings.rows,
-    fi,
+    [
+      ...fi,
+      ...receivables.map((r) => ({ lot: { account: r.account, product: "Saldo" }, value: r.net })),
+    ],
     flowDocs
       .filter((f) => f.date <= session)
       .map((f) => ({ account: f.account, amount: f.type === "retirada" ? -f.amount : f.amount })),
@@ -411,6 +424,8 @@ export async function buildDashboard(
     fixedIncome,
     fixedIncomeTotal,
     cash,
+    receivables,
+    receivablesTotal,
     total,
     contributed,
     gain,

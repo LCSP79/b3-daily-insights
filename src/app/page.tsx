@@ -3,20 +3,13 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
-import {
-  classLabel,
-  formatBRL,
-  formatDate,
-  formatPct,
-  formatQty,
-  formatSignedBRL,
-  formatSignedPct,
-} from "@/core/format";
+import { formatBRL, formatDate, formatPct, formatSignedBRL, formatSignedPct } from "@/core/format";
 import { DISCLAIMER } from "@/core/digest";
 import { buildDashboard, MONTHLY_COST_AUD, RESERVE_ALERT_MONTHS } from "@/server/portfolio";
 import { Nav } from "@/components/Nav";
 import { LineChart } from "@/components/LineChart";
 import { Allocation } from "@/components/Allocation";
+import { HoldingsTable } from "@/components/HoldingsTable";
 import { monthLabel } from "@/components/chart-utils";
 import { lastClosedMonthLabel } from "@/core/fixed-income";
 
@@ -33,6 +26,12 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
 const sign = (v: number | null | undefined) => (v == null || v === 0 ? "" : v > 0 ? "up" : "down");
 const num = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const pct2 = new Intl.NumberFormat("pt-BR", {
+  style: "percent",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const formatPct2 = (v: number) => pct2.format(v).replace(/\u00a0/g, " ");
 
 async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const session = await getSession();
@@ -51,6 +50,11 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   }
 
   const h = d.holdings;
+  const lastMonth = monthLabel(lastClosedMonthLabel(d.sessionDate));
+  const inMonth = d.fixedIncome.filter((f) => f.lastMonthGain !== null && f.lastMonthBase);
+  const monthGain = inMonth.reduce((s, f) => s + f.lastMonthGain!, 0);
+  const monthNet = inMonth.reduce((s, f) => s + f.lastMonthGain! * (1 - f.irRate), 0);
+  const monthBase = inMonth.reduce((s, f) => s + f.lastMonthBase!, 0);
   const reserveLow = d.reserve && d.reserve.months < RESERVE_ALERT_MONTHS;
   const months = d.monthly;
 
@@ -236,7 +240,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                         {[
                           a.marketValue ? `renda variável ${formatBRL(a.marketValue)}` : null,
                           a.fixedIncome ? `renda fixa ${formatBRL(a.fixedIncome)}` : null,
-                          a.cash ? `saldo ${formatBRL(a.cash)}` : null,
+                          a.cash ? `saldo e proventos ${formatBRL(a.cash)}` : null,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -308,34 +312,14 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           <h2>
             Ações, FIIs, ETFs e cripto<small>fechamento de {formatDate(h.sessionDate)}</small>
           </h2>
-          <div className="scroll-x">
-            <table className="num">
-              <thead>
-                <tr>
-                  <th>Ativo</th>
-                  <th className="n">Quantidade</th>
-                  <th className="n">Preço médio</th>
-                  <th className="n">Preço</th>
-                  <th className="n">No dia</th>
-                  <th className="n">Valor</th>
-                  <th className="n">Resultado</th>
-                  <th className="n">Proventos</th>
-                  <th className="n">Peso</th>
-                </tr>
-              </thead>
-              <tbody>
-                {h.byClass.map((c) => (
-                  <ClassRows key={c.assetClass} cls={c.assetClass} rows={h.rows} sub={c} />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <HoldingsTable rows={h.rows} classes={h.byClass.map((c) => c.assetClass)} />
         </section>
 
-        {d.fixedIncome.length || d.cash ? (
+        {d.fixedIncome.length || d.cash || d.receivables.length ? (
           <section className="card" style={{ gridColumn: "1 / -1" }}>
             <h2>
-              Renda fixa e saldo<small>{formatBRL(d.fixedIncomeTotal + d.cash)}</small>
+              Renda fixa, saldo e proventos a receber
+              <small>{formatBRL(d.fixedIncomeTotal + d.cash + d.receivablesTotal)}</small>
             </h2>
             <div className="scroll-x">
               <table className="num">
@@ -348,7 +332,9 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                     <th className="n">Aplicado</th>
                     <th className="n">Valor</th>
                     <th className="n">No dia</th>
-                    <th className="n">{monthLabel(lastClosedMonthLabel(d.sessionDate))}</th>
+                    <th className="n">{lastMonth}</th>
+                    <th className="n">{lastMonth} bruto</th>
+                    <th className="n">{lastMonth} líquido</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -367,6 +353,24 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                       <td className="n">
                         {f.lastMonthGain !== null ? formatSignedBRL(f.lastMonthGain) : "—"}
                       </td>
+                      <td className="n">
+                        {f.lastMonthGain !== null && f.lastMonthBase
+                          ? formatPct2(f.lastMonthGain / f.lastMonthBase)
+                          : "—"}
+                      </td>
+                      <td
+                        className="n"
+                        title={
+                          f.irRate ? `IR de ${formatPct(f.irRate)} no vencimento` : "Isento de IR"
+                        }
+                      >
+                        {f.lastMonthGain !== null && f.lastMonthBase
+                          ? formatPct2((f.lastMonthGain * (1 - f.irRate)) / f.lastMonthBase)
+                          : "—"}
+                        <div className="muted" style={{ fontSize: "0.75rem" }}>
+                          {f.irRate ? `IR ${formatPct(f.irRate)}` : "isento"}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                   {d.cash > 0 ? (
@@ -374,7 +378,30 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                       <td>Saldo em conta</td>
                       <td colSpan={4} />
                       <td className="n">{formatBRL(d.cash)}</td>
-                      <td colSpan={2} />
+                      <td colSpan={4} />
+                    </tr>
+                  ) : null}
+                  {d.receivables.length ? (
+                    <tr>
+                      <td>
+                        Proventos a receber
+                        <details className="table-view" style={{ marginTop: "0.25rem" }}>
+                          <summary>{d.receivables.length} lançamentos</summary>
+                          <ul className="plain">
+                            {d.receivables.map((r) => (
+                              <li key={`${r.ticker}-${r.dataCom}-${r.cashKind}`}>
+                                {r.ticker} · {r.cashKind}
+                                {r.paymentDate ? ` · paga ${formatDate(r.paymentDate)}` : ""} ·{" "}
+                                {formatBRL(r.net)}
+                                {r.cashKind === "jcp" ? " líquido" : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      </td>
+                      <td colSpan={4} />
+                      <td className="n">{formatBRL(d.receivablesTotal)}</td>
+                      <td colSpan={4} />
                     </tr>
                   ) : null}
                   {d.fixedIncome.length ? (
@@ -384,20 +411,21 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                       <td className="n">
                         {formatSignedBRL(d.fixedIncome.reduce((s, f) => s + f.dayGain, 0))}
                       </td>
-                      <td className="n">
-                        {formatSignedBRL(
-                          d.fixedIncome.reduce((s, f) => s + (f.lastMonthGain ?? 0), 0),
-                        )}
-                      </td>
+                      <td className="n">{formatSignedBRL(monthGain)}</td>
+                      <td className="n">{monthBase ? formatPct2(monthGain / monthBase) : "—"}</td>
+                      <td className="n">{monthBase ? formatPct2(monthNet / monthBase) : "—"}</td>
                     </tr>
                   ) : null}
                 </tbody>
               </table>
             </div>
             <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-              Ganhos brutos (antes do IR nos CDBs). &quot;No dia&quot; usa o CDI do último dia
-              publicado pelo Banco Central; o mês fechado vai do último dia do mês anterior ao
-              último dia do mês. Valores pelo último valor mostrado pela XP
+              Ganhos em reais brutos. A variação líquida desconta dos CDBs o IR da faixa do
+              vencimento (22,5% até 180 dias, 20% até 360, 17,5% até 720, 15% acima); LCA e LCI são
+              isentas. Proventos a receber: data-com passada e pagamento depois do saldo informado
+              pela XP; JCP já sem os 15% de IR. &quot;No dia&quot; usa o CDI do último dia publicado
+              pelo Banco Central; o mês fechado vai do último dia do mês anterior ao último dia do
+              mês. Valores pelo último valor mostrado pela XP
               {d.fixedIncome[0]?.lot.lastValueDate
                 ? ` (${formatDate(d.fixedIncome[0].lot.lastValueDate)})`
                 : ""}
@@ -413,60 +441,6 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
         ))}
         <p>{DISCLAIMER}</p>
       </div>
-    </>
-  );
-}
-
-type Rows = Awaited<ReturnType<typeof buildDashboard>>;
-type Holdings = NonNullable<Rows>["holdings"];
-
-function ClassRows({
-  cls,
-  rows,
-  sub,
-}: {
-  cls: string;
-  rows: Holdings["rows"];
-  sub: Holdings["byClass"][number];
-}) {
-  const mine = rows.filter((r) => r.assetClass === cls);
-  return (
-    <>
-      <tr className="sub">
-        <td colSpan={5}>{classLabel(cls)}</td>
-        <td className="n">{formatBRL(sub.marketValue)}</td>
-        <td className={`n ${sign(sub.pnl)}`}>
-          {formatSignedBRL(sub.pnl)}
-          {sub.pnlPct !== null ? ` (${formatSignedPct(sub.pnlPct)})` : ""}
-        </td>
-        <td />
-        <td className="n">{formatPct(sub.weight)}</td>
-      </tr>
-      {mine.map((r) => (
-        <tr key={r.ticker}>
-          <td>
-            <Link href={`/ativo/${r.ticker}`}>{r.ticker}</Link>
-          </td>
-          <td className="n">{formatQty(r.quantity)}</td>
-          <td className="n">{formatBRL(r.avgCost)}</td>
-          <td className="n">
-            {r.close !== null ? formatBRL(r.close) : "—"}
-            {r.stalePrice && r.priceDate ? (
-              <span className="muted"> ({formatDate(r.priceDate)})</span>
-            ) : null}
-          </td>
-          <td className={`n ${sign(r.dayChangePct)}`}>
-            {r.dayChangePct !== null ? formatSignedPct(r.dayChangePct) : "—"}
-          </td>
-          <td className="n">{formatBRL(r.marketValue)}</td>
-          <td className={`n ${sign(r.pnl)}`}>
-            {r.pnl !== null ? formatSignedBRL(r.pnl) : "—"}
-            {r.pnlPct !== null ? ` (${formatSignedPct(r.pnlPct)})` : ""}
-          </td>
-          <td className="n">{r.incomeReceived > 0 ? formatBRL(r.incomeReceived) : "—"}</td>
-          <td className="n">{formatPct(r.weight)}</td>
-        </tr>
-      ))}
     </>
   );
 }

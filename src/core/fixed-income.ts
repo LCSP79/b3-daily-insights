@@ -60,6 +60,26 @@ export interface LotValue {
   dayGain: number;
   /** Gross gain in the last closed calendar month, when the lot existed. */
   lastMonthGain: number | null;
+  /** Value at the start of that month (or the principal, if applied during it). */
+  lastMonthBase: number | null;
+  /** Income tax rate applied at maturity (0 for LCA/LCI). */
+  irRate: number;
+}
+
+/**
+ * Brazilian income tax on fixed income by holding period ("tabela
+ * regressiva"), taken here at maturity: up to 180 days 22,5%; up to 360
+ * 20%; up to 720 17,5%; above 15%. LCA/LCI are exempt.
+ */
+export function irRateAtMaturity(
+  lot: Pick<FixedIncomeLot, "taxExempt" | "applicationDate" | "maturity">,
+) {
+  if (lot.taxExempt || !lot.applicationDate || !lot.maturity) return 0;
+  const days = (Date.parse(lot.maturity) - Date.parse(lot.applicationDate)) / 86_400_000;
+  if (days <= 180) return 0.225;
+  if (days <= 360) return 0.2;
+  if (days <= 720) return 0.175;
+  return 0.15;
 }
 
 /**
@@ -123,6 +143,8 @@ export function valueFixedIncome(
       basis: date === lot.lastValueDate ? "xp" : "estimated",
       dayGain: lot.pctOfCdi === 0 || v1 === null || v0 === null ? 0 : v1 - v0,
       lastMonthGain: lot.pctOfCdi === 0 || end === null || start === null ? null : end - start,
+      lastMonthBase: lot.pctOfCdi === 0 || end === null || start === null ? null : start,
+      irRate: irRateAtMaturity(lot),
     });
   }
   return out;
