@@ -8,7 +8,13 @@ import { parseTransactionsCsv } from "@/core/seed";
 import { buildDailyPosition, type Quote } from "@/core/report";
 import { generateInsights } from "@/core/insights";
 import { digestSubject, DISCLAIMER, renderDigestText } from "@/core/digest";
-import { headerRecord, quoteRecord, trailerRecord } from "./fixtures/cotahist";
+import {
+  headerRecord,
+  quoteRecord,
+  SEED_PRICES_D1,
+  SEED_PRICES_D2,
+  trailerRecord,
+} from "./fixtures/cotahist";
 
 const candidates: Candidate[] = [
   {
@@ -97,25 +103,8 @@ describe("end to end: COTAHIST → positions → digest", () => {
         volume: close * 10_000,
       }),
     );
-  const d1 = {
-    BBAS3: 16.0,
-    BBDC4: 14.5,
-    RENT3: 33.0,
-    B3SA3: 14.0,
-    ECOR3: 6.5,
-    LREN3: 10.2,
-    RADL3: 15.2,
-    AZZA3: 15.0,
-    TFCO4: 9.4,
-    USIM3: 4.8,
-    MRVE3: 4.5,
-    PLPL3: 3.7,
-    PGMN3: 2.4,
-    TRXF11: 53.0,
-    XPML11: 85.0,
-    GOLD11: 22.4,
-  };
-  const d2 = { ...d1, BBAS3: 16.35, RENT3: 35.0, PLPL3: 3.5, GOLD11: 22.61 };
+  const d1 = SEED_PRICES_D1;
+  const d2 = SEED_PRICES_D2;
   const file = (date: string, prices: Record<string, number>) => {
     const rows = day(date, prices);
     return [
@@ -149,7 +138,7 @@ describe("end to end: COTAHIST → positions → digest", () => {
 
   it("prices every seed holding from the file", () => {
     expect(report.missingPrices).toEqual([]);
-    expect(report.rows).toHaveLength(16);
+    expect(report.rows).toHaveLength(23);
   });
 
   it("renders all three sections in Portuguese with the provisional label", () => {
@@ -165,7 +154,7 @@ describe("end to end: COTAHIST → positions → digest", () => {
     expect(text).toMatch(/^Ações — R\$ /m);
     expect(text).toMatch(/^FIIs — R\$ /m);
     expect(text).toMatch(/^ETFs — R\$ /m);
-    expect(text).toMatch(/^ {2}GOLD11 {2}1\.000 × R\$ 22,61 \(PM R\$ 23,54\)/m);
+    expect(text).toMatch(/^ {2}GOLD11 {2}1\.300 × R\$ 22,61 \(PM R\$ 22,95\)/m);
   });
 
   it("says the day change is unknown instead of showing 0%", () => {

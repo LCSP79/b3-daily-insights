@@ -204,22 +204,16 @@ describe("XP seed reconciliation", () => {
   const positions = computePositions(seed.transactions);
   const open = Object.fromEntries(openPositions(positions).map((p) => [p.ticker, p]));
 
-  it("parses without errors and lists the six pending FIIs", () => {
+  it("parses without errors and has nothing pending", () => {
     expect(seed.errors).toEqual([]);
-    expect(seed.pending.map((p) => p.ticker).sort()).toEqual([
-      "GARE11",
-      "GGRC11",
-      "MCCI11",
-      "MXRF11",
-      "PVBI11",
-      "TGAR11",
-    ]);
+    expect(seed.pending).toEqual([]);
   });
 
-  // Quantities and average prices from XP's position report of 26/11/2026.
+  // Quantities and average prices from XP's position screen of 06/12/2026.
   it.each([
-    ["GOLD11", 1000, 23.54],
+    ["GOLD11", 1300, 22.95],
     ["BBAS3", 400, 15.85],
+    ["AXIA3", 100, 47.93],
     ["BBDC4", 200, 13.92],
     ["RENT3", 100, 27.98],
     ["B3SA3", 100, 13.32],
@@ -232,15 +226,21 @@ describe("XP seed reconciliation", () => {
     ["MRVE3", 100, 4.37],
     ["PLPL3", 100, 4.13],
     ["PGMN3", 100, 2.34],
-    ["TRXF11", 40, 56.65],
-    ["XPML11", 20, 89.425],
+    ["TRXF11", 60, 55.99],
+    ["XPML11", 30, 88.28],
+    ["MCCI11", 12, 88.62],
+    ["MXRF11", 120, 8.69],
+    ["TGAR11", 35, 31.36],
+    ["GARE11", 130, 8.05],
+    ["PVBI11", 15, 62.21],
+    ["GGRC11", 110, 8.2],
   ])("%s: %i units at R$ %f", (ticker, qty, avg) => {
     expect(open[ticker]!.quantity).toBe(qty);
     expect(Math.abs(open[ticker]!.avgCost - avg)).toBeLessThanOrEqual(0.005);
   });
 
-  it("holds exactly 16 open positions from confirmed rows", () => {
-    expect(Object.keys(open)).toHaveLength(16);
+  it("holds exactly 23 open positions, as XP shows", () => {
+    expect(Object.keys(open)).toHaveLength(23);
   });
 
   it("records the closed BBAS3 trade of Aug/Sep 2026 (gross, before fees)", () => {

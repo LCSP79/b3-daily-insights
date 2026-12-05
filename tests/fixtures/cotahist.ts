@@ -263,6 +263,13 @@ export const SEED_PRICES_D1: Record<string, number> = {
   TRXF11: 53.0,
   XPML11: 85.0,
   GOLD11: 22.4,
+  AXIA3: 48.0,
+  MCCI11: 90.0,
+  MXRF11: 8.7,
+  TGAR11: 30.0,
+  GARE11: 8.0,
+  PVBI11: 61.0,
+  GGRC11: 8.1,
 };
 export const SEED_PRICES_D2: Record<string, number> = {
   ...SEED_PRICES_D1,

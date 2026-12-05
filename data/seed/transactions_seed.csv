@@ -32,9 +32,22 @@ XP,TRXF11,fii,2026-11-13,buy,10,54.70,0,nota_corretagem_11_2026,confirmed,
 XP,XPML11,fii,2026-11-11,buy,10,91.70,0,nota_corretagem_11_2026,confirmed,
 XP,XPML11,fii,2026-11-12,buy,5,90.00,0,nota_corretagem_11_2026,confirmed,
 XP,XPML11,fii,2026-11-19,buy,5,84.30,0,nota_corretagem_11_2026,confirmed,
-XP,GGRC11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$400 on 25/11
-XP,GARE11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$627 on 25/11
-XP,PVBI11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$582 on 25/11
-XP,TGAR11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$580 on 25/11
-XP,MCCI11,fii,2026-11-19,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$516 on 25/11
-XP,MXRF11,fii,2026-11-19,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$416 on 25/11
+XP,GGRC11,fii,2026-11-16,buy,50,8.24,0,nota_149153424,confirmed,
+XP,GARE11,fii,2026-11-16,buy,80,8.08,0,nota_149153424,confirmed,
+XP,PVBI11,fii,2026-11-16,buy,10,61.92,0,nota_149153424,confirmed,
+XP,TGAR11,fii,2026-11-16,buy,20,31.34,0,nota_149153424,confirmed,
+XP,MCCI11,fii,2026-11-19,buy,6,86.51,0,nota_149465709,confirmed,
+XP,MXRF11,fii,2026-11-19,buy,50,8.54,0,nota_149465709,confirmed,
+XP,AXIA3,stock,2026-11-26,buy,100,47.93,0,nota_149880977,confirmed,
+XP,XPML11,fii,2026-11-26,buy,10,86.00,0,nota_149880977,confirmed,XP avg 88.28 for 30 matches
+XP,GOLD11,etf,2026-11-30,buy,100,20.70,0,nota_150252283,confirmed,
+XP,TRXF11,fii,2026-12-01,buy,10,54.90,0,nota_150232125,confirmed,
+XP,GOLD11,etf,2026-12-01,buy,100,21.00,0,nota_150232125,confirmed,
+XP,GGRC11,fii,2026-12-02,buy,60,8.17,0,nota_150335290,confirmed,XP avg 8.20 for 110 matches
+XP,GARE11,fii,2026-12-02,buy,50,8.00,0,nota_150335290,confirmed,9 fills at 8.00 combined; XP avg 8.05 for 130 matches
+XP,MCCI11,fii,2026-12-02,buy,6,90.73,0,nota_150335290,confirmed,3 fills combined; XP avg 88.62 for 12 matches
+XP,MXRF11,fii,2026-12-02,buy,70,8.79,0,nota_150335290,confirmed,XP avg 8.69 for 120 matches
+XP,PVBI11,fii,2026-12-02,buy,5,62.79,0,nota_150335290,confirmed,XP avg 62.21 for 15 matches
+XP,TGAR11,fii,2026-12-02,buy,15,31.38,0,nota_150335290,confirmed,XP avg 31.36 for 35 matches
+XP,TRXF11,fii,2026-12-02,buy,10,54.46,0,nota_150335290,confirmed,XP avg 55.99 for 60 matches
+XP,GOLD11,etf,2026-12-02,buy,100,21.23,0,nota_150335290,confirmed,XP avg 22.95 for 1300 matches

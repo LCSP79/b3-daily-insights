@@ -106,13 +106,13 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
 
   it("ingests a day and is idempotent", async () => {
     const r1 = await ingestDay(db, "2026-12-03", { download: { fetchImpl: b3 } });
-    expect(r1).toEqual({ status: "ok", date: "2026-12-03", rows: 16 });
+    expect(r1).toEqual({ status: "ok", date: "2026-12-03", rows: 23 });
     expect(await ingestDay(db, "2026-12-03", { download: { fetchImpl: b3 } })).toMatchObject({
       status: "already",
     });
     const forced = await ingestDay(db, "2026-12-03", { force: true, download: { fetchImpl: b3 } });
-    expect(forced).toMatchObject({ status: "ok", rows: 16 });
-    expect(await db.collection("quotes").countDocuments({})).toBe(16);
+    expect(forced).toMatchObject({ status: "ok", rows: 23 });
+    expect(await db.collection("quotes").countDocuments({})).toBe(23);
   });
 
   it("reports unpublished files and non-trading days", async () => {
@@ -135,10 +135,10 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     const csv = readFileSync(join(process.cwd(), "data/seed/transactions_seed.csv"), "utf8");
     const first = await importTransactionsCsv(db, csv, "seed");
     expect(first.status).toBe("ok");
-    expect(first.inserted).toBe(33);
-    expect(first.pending).toHaveLength(6);
+    expect(first.inserted).toBe(52);
+    expect(first.pending).toHaveLength(0);
     const again = await importTransactionsCsv(db, csv, "seed");
-    expect(again).toMatchObject({ inserted: 0, existing: 33 });
+    expect(again).toMatchObject({ inserted: 0, existing: 52 });
   });
 
   it("fetches proventos for holdings and in rotating batches", async () => {
@@ -160,7 +160,7 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
   it("builds the digest from the database", async () => {
     await ingestDay(db, "2026-12-04", { download: { fetchImpl: b3 } });
     const digest = await buildDigest(db, "2026-12-04");
-    expect(digest.position.rows).toHaveLength(16);
+    expect(digest.position.rows).toHaveLength(23);
     expect(digest.position.missingPrices).toEqual([]);
     const bbas3 = digest.position.rows.find((r) => r.ticker === "BBAS3")!;
     expect(bbas3.close).toBe(16.35);
@@ -229,7 +229,7 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
 
   it("reports storage use", async () => {
     const s = await storageStats(db);
-    expect(s.transactions).toBe(33);
+    expect(s.transactions).toBe(52);
     expect(s.firstQuoteDate).toBe("2025-01-02");
     expect(s.lastQuoteDate).toBe("2026-12-04");
     expect(s.totalMB).toBeGreaterThan(0);
