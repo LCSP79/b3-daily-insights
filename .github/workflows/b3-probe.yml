@@ -1,0 +1,34 @@
+name: B3 probe
+
+# Downloads a real B3 daily file and checks the parser against it.
+# No secrets needed: B3's historical series are public.
+on:
+  pull_request:
+    paths:
+      - "src/core/cotahist.ts"
+      - "src/server/b3.ts"
+      - "scripts/probe-b3.ts"
+      - ".github/workflows/b3-probe.yml"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Session date YYYY-MM-DD (optional)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/probe-b3.ts $PROBE_DATE
+        env:
+          PROBE_DATE: ${{ github.event.inputs.date }}
