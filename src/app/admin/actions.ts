@@ -1,0 +1,167 @@
+"use server";
+
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { auth } from "@/auth";
+import { getDb } from "@/lib/db";
+import { isTradingDay, previousTradingDay, sessionToReport } from "@/core/calendar";
+import { renderDigestText, digestSubject } from "@/core/digest";
+import { formatDate } from "@/core/format";
+import {
+  buildDigest,
+  importTransactionsCsv,
+  ingestDay,
+  ingestYear,
+  sendDigest,
+} from "@/server/jobs";
+import { ownerEmail } from "@/server/email";
+
+export interface ActionState {
+  ok: boolean;
+  message: string;
+  detail?: string;
+}
+
+async function requireOwner() {
+  const session = await auth();
+  if (!session?.user) throw new Error("not signed in");
+}
+
+function fail(err: unknown): ActionState {
+  return {
+    ok: false,
+    message: "Erro inesperado.",
+    detail: err instanceof Error ? err.message : String(err),
+  };
+}
+
+function dateFrom(formData: FormData): string {
+  const raw = String(formData.get("date") ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  return sessionToReport(new Date());
+}
+
+export async function importSeedAction(): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const csv = await readFile(join(process.cwd(), "data/seed/transactions_seed.csv"), "utf8");
+    const r = await importTransactionsCsv(await getDb(), csv, "seed:transactions_seed.csv");
+    if (r.status === "error") {
+      return {
+        ok: false,
+        message: "O arquivo tem linhas inválidas.",
+        detail: JSON.stringify(r.errors),
+      };
+    }
+    const pending = r.pending.map((p) => p.ticker).join(", ");
+    return {
+      ok: true,
+      message: `${r.inserted} operações novas importadas, ${r.existing} já existiam.`,
+      detail: pending ? `Aguardando dados (quantidade/preço): ${pending}.` : undefined,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function ingestDayAction(
+  _prev: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const date = dateFrom(formData);
+    if (!isTradingDay(date)) {
+      return {
+        ok: false,
+        message: `${formatDate(date)} não teve pregão. Último pregão antes: ${formatDate(previousTradingDay(date))}.`,
+      };
+    }
+    const r = await ingestDay(await getDb(), date, { force: formData.get("force") === "on" });
+    switch (r.status) {
+      case "ok":
+        return { ok: true, message: `Pregão de ${formatDate(date)} carregado: ${r.rows} ativos.` };
+      case "already":
+        return {
+          ok: true,
+          message: `Pregão de ${formatDate(date)} já estava carregado (${r.rows ?? "?"} ativos). Marque "recarregar" para baixar de novo.`,
+        };
+      case "not_published":
+        return { ok: false, message: `A B3 ainda não publicou o arquivo de ${formatDate(date)}.` };
+      case "not_trading_day":
+        return { ok: false, message: `${formatDate(date)} não teve pregão.` };
+      case "error":
+        return { ok: false, message: `Falha ao carregar ${formatDate(date)}.`, detail: r.message };
+    }
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function ingestYearAction(
+  _prev: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const year = Number(formData.get("year"));
+    const current = new Date().getUTCFullYear();
+    if (!Number.isInteger(year) || year < 2000 || year > current) {
+      return { ok: false, message: "Ano inválido." };
+    }
+    const started = Date.now();
+    const r = await ingestYear(await getDb(), year);
+    const secs = Math.round((Date.now() - started) / 1000);
+    if (r.status === "ok") {
+      return {
+        ok: true,
+        message: `${year} carregado: ${r.rows} cotações em ${r.days} pregões (${secs}s).`,
+      };
+    }
+    if (r.status === "not_published")
+      return { ok: false, message: `Arquivo anual de ${year} não encontrado na B3.` };
+    return { ok: false, message: `Falha ao carregar ${year}.`, detail: r.message };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function previewDigestAction(
+  _prev: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const date = dateFrom(formData);
+    const digest = await buildDigest(await getDb(), date);
+    return { ok: true, message: digestSubject(digest), detail: renderDigestText(digest) };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function sendDigestAction(
+  _prev: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const to = ownerEmail();
+    if (!to) return { ok: false, message: "ALLOWED_EMAILS não está configurado." };
+    const date = dateFrom(formData);
+    const db = await getDb();
+    const digest = await buildDigest(db, date);
+    const r = await sendDigest(db, digest, to, { force: formData.get("force") === "on" });
+    if (r.status === "sent")
+      return { ok: true, message: `E-mail enviado para ${to}: "${r.subject}".` };
+    if (r.status === "already_sent") {
+      return {
+        ok: true,
+        message: `O e-mail de ${formatDate(date)} já foi enviado. Marque "enviar de novo" para repetir.`,
+      };
+    }
+    return { ok: false, message: "O envio falhou.", detail: r.message };
+  } catch (err) {
+    return fail(err);
+  }
+}

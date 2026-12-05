@@ -78,7 +78,13 @@ export function renderDigestText(d: Digest): string {
     for (const l of d.screen.ruleLabels) lines.push(`  • ${l}`);
     lines.push("");
   }
-  if (d.screen.hits.length === 0) lines.push("Nenhum ativo passou nos critérios hoje.");
+  if (d.screen.hits.length === 0) {
+    lines.push(
+      d.screen.skipped > 0
+        ? `Nenhum ativo passou nos critérios hoje. Faltam dados para avaliar ${d.screen.skipped} ativos (o histórico de proventos ainda não foi carregado).`
+        : "Nenhum ativo passou nos critérios hoje.",
+    );
+  }
   for (const h of d.screen.hits) {
     lines.push(
       `- ${h.ticker} a ${formatBRL(h.close)}${h.reasons.length ? `: ${h.reasons.join(", ")}` : ""}`,

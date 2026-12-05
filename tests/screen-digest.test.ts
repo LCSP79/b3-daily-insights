@@ -126,7 +126,7 @@ describe("end to end: COTAHIST → positions → digest", () => {
     return [
       headerRecord("COTAHIST.2026", date),
       ...rows,
-      trailerRecord("COTAHIST.2026", date, rows.length + 2),
+      trailerRecord("COTAHIST.2026", date, rows.length),
     ].join("\n");
   };
 

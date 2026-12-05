@@ -1,0 +1,116 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/session";
+import { getDb } from "@/lib/db";
+import { sessionToReport } from "@/core/calendar";
+import { formatDate } from "@/core/format";
+import { recentRuns, storageStats } from "@/server/store";
+import { DigestForms, ImportSeedForm, IngestDayForm, IngestYearForm } from "./forms";
+
+/** Server actions on this page download B3 files and can take a while. */
+export const maxDuration = 300;
+
+const FREE_TIER_MB = 512;
+
+export default function AdminPage() {
+  return (
+    <main className="wide">
+      <p>
+        <Link href="/">← Início</Link>
+      </p>
+      <h1>Administração</h1>
+      <p className="muted">Rodar as etapas manualmente e acompanhar o banco de dados.</p>
+      <Suspense fallback={<p className="muted">Carregando…</p>}>
+        <AdminContent />
+      </Suspense>
+    </main>
+  );
+}
+
+async function AdminContent() {
+  const session = await getSession();
+  if (!session?.user) redirect("/entrar");
+
+  const db = await getDb();
+  const [stats, runs] = await Promise.all([storageStats(db), recentRuns(db, 8)]);
+  const session0 = sessionToReport(new Date());
+  const usedPct = Math.round((stats.totalMB / FREE_TIER_MB) * 100);
+
+  return (
+    <>
+      <section className="card">
+        <h2>Banco de dados</h2>
+        <ul className="plain">
+          <li>
+            Espaço usado: <strong>{stats.totalMB} MB</strong> de {FREE_TIER_MB} MB ({usedPct}%) —
+            dados {stats.storageSizeMB} MB, índices {stats.indexSizeMB} MB
+          </li>
+          <li>
+            Cotações:{" "}
+            {stats.firstQuoteDate
+              ? `de ${formatDate(stats.firstQuoteDate)} a ${formatDate(stats.lastQuoteDate!)}, ${stats.quoteDays} pregões`
+              : "nenhuma ainda"}
+          </li>
+          <li>Ativos conhecidos: {stats.assets}</li>
+          <li>Operações da carteira: {stats.transactions}</li>
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>1. Carteira</h2>
+        <p className="muted">
+          Importa as operações da XP do arquivo inicial. Pode repetir: nada é duplicado.
+        </p>
+        <ImportSeedForm />
+      </section>
+
+      <section className="card">
+        <h2>2. Cotações da B3</h2>
+        <IngestDayForm defaultDate={session0} />
+        <hr />
+        <p className="muted">
+          Carga histórica: um ano por vez. Comece por um ano para medir o espaço usado antes de
+          carregar os outros.
+        </p>
+        <IngestYearForm defaultYear={new Date().getUTCFullYear() - 1} />
+      </section>
+
+      <section className="card">
+        <h2>3. E-mail diário</h2>
+        <DigestForms defaultDate={session0} />
+      </section>
+
+      <section className="card">
+        <h2>Últimas execuções</h2>
+        {runs.length === 0 ? (
+          <p className="muted">Nenhuma ainda.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Etapa</th>
+                <th>Situação</th>
+                <th>Linhas</th>
+                <th>Quando (UTC)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((r) => (
+                <tr key={r._id}>
+                  <td>{r.scope === "day" ? `Pregão ${formatDate(r.key)}` : `Ano ${r.key}`}</td>
+                  <td>
+                    {r.status}
+                    {r.message ? ` — ${r.message}` : ""}
+                  </td>
+                  <td>{r.rows ?? "—"}</td>
+                  <td>{r.startedAt.toISOString().slice(0, 16).replace("T", " ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </>
+  );
+}

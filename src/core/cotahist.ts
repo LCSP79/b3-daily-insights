@@ -15,6 +15,9 @@ export const RECORD_LENGTH = 245;
 /** BDI codes we keep. */
 export const BDI = {
   standardLot: "02",
+  /** Companies in extrajudicial / judicial recovery. */
+  recoveryExtrajudicial: "07",
+  recoveryJudicial: "08",
   fii: "12",
   /** Investment certificates — ETFs appear here with ESPECI starting "CI". */
   investmentCertificate: "14",
@@ -64,7 +67,11 @@ export interface CotahistHeader {
 export interface ParseResult {
   header?: CotahistHeader;
   quotes: CotahistQuote[];
-  /** Total records declared by the trailer (includes header and trailer). */
+  /**
+   * Record count declared by the trailer. The layout PDF says it includes
+   * header and trailer, but real files (checked 04/12/2026) count only the
+   * quote records.
+   */
   declaredRecords?: number;
   /** Records seen in the file (includes header and trailer). */
   seenRecords: number;
@@ -81,7 +88,13 @@ export interface ParseOptions {
   kinds?: readonly AssetKind[];
 }
 
-const DEFAULT_BDI = [BDI.standardLot, BDI.fii, BDI.investmentCertificate];
+const DEFAULT_BDI = [
+  BDI.standardLot,
+  BDI.recoveryExtrajudicial,
+  BDI.recoveryJudicial,
+  BDI.fii,
+  BDI.investmentCertificate,
+];
 const DEFAULT_MARKETS = [MARKET.spot];
 const DEFAULT_KINDS: AssetKind[] = ["stock", "unit", "fii", "etf"];
 
@@ -109,7 +122,12 @@ export function classify(bdi: string, ticker: string, specification: string): As
   const spec = specification.trim().toUpperCase();
   if (bdi === BDI.fii) return "fii";
   if (bdi === BDI.investmentCertificate && spec.startsWith("CI")) return "etf";
-  if (bdi === BDI.standardLot || bdi === BDI.fractional) {
+  if (
+    bdi === BDI.standardLot ||
+    bdi === BDI.fractional ||
+    bdi === BDI.recoveryExtrajudicial ||
+    bdi === BDI.recoveryJudicial
+  ) {
     if (spec.startsWith("UNT")) return "unit";
     if (/^(ON|PN|PNA|PNB|PNC|PND|PNE|PNF|PNG|PNH|PNV)\b/.test(spec)) return "stock";
     // ETFs/FIIs sometimes listed under standard lot with a CI spec.
@@ -212,9 +230,15 @@ export function parseCotahist(text: string, options: ParseOptions = {}): ParseRe
   return result;
 }
 
-/** True when the trailer count matches the records seen. */
+/**
+ * True when the trailer count matches the quote records seen. Real B3 files
+ * (checked 04/12/2026) count only quote records, so the expected count is
+ * records seen minus header and trailer.
+ */
 export function isComplete(result: ParseResult): boolean {
-  return result.declaredRecords !== undefined && result.declaredRecords === result.seenRecords;
+  const d = result.declaredRecords;
+  if (d === undefined || result.header === undefined) return false;
+  return d === result.seenRecords - 2;
 }
 
 /** B3 daily file name for a trading date, e.g. COTAHIST_D05122026.ZIP. */
