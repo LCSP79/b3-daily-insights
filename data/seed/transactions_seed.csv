@@ -1,0 +1,40 @@
+account,ticker,asset_class,trade_date,type,quantity,unit_price,fees,source,status,note
+XP,GOLD11,etf,2026-08-24,buy,400,24.98,0,nota_corretagem_08_2026,confirmed,
+XP,GOLD11,etf,2026-09-08,buy,100,23.26,0,nota_corretagem_09_2026,confirmed,
+XP,GOLD11,etf,2026-09-15,buy,100,22.95,0,nota_corretagem_09_2026,confirmed,
+XP,GOLD11,etf,2026-09-21,buy,100,23.08,0,nota_corretagem_09_2026,confirmed,
+XP,GOLD11,etf,2026-09-24,buy,100,22.94,0,nota_corretagem_09_2026,confirmed,
+XP,GOLD11,etf,2026-10-05,buy,100,21.47,0,nota_corretagem_10_2026,confirmed,
+XP,GOLD11,etf,2026-10-15,buy,100,21.80,0,nota_corretagem_10_2026,confirmed,XP avg price 23.54 for 1000 units matches
+XP,BBAS3,stock,2026-08-24,buy,300,18.66,0,nota_corretagem_08_2026,confirmed,closed trade
+XP,BBAS3,stock,2026-09-09,sell,300,22.32,0,nota_corretagem_09_2026,confirmed,closed trade; ~+R$1085 net
+XP,BBAS3,stock,2026-11-03,buy,100,16.47,0,nota_corretagem_11_2026,confirmed,
+XP,BBAS3,stock,2026-11-05,buy,100,16.43,0,nota_corretagem_11_2026,confirmed,
+XP,BBAS3,stock,2026-11-12,buy,100,15.30,0,nota_corretagem_11_2026,confirmed,
+XP,BBAS3,stock,2026-11-13,buy,100,15.20,0,nota_corretagem_11_2026,confirmed,XP avg price 15.85 matches
+XP,BBDC4,stock,2026-11-03,buy,100,14.04,0,nota_corretagem_11_2026,confirmed,
+XP,BBDC4,stock,2026-11-04,buy,100,13.80,0,nota_corretagem_11_2026,confirmed,
+XP,RENT3,stock,2026-11-03,buy,100,27.98,0,nota_corretagem_11_2026,confirmed,
+XP,B3SA3,stock,2026-11-03,buy,100,13.32,0,nota_corretagem_11_2026,confirmed,
+XP,ECOR3,stock,2026-11-10,buy,100,5.42,0,nota_corretagem_11_2026,confirmed,
+XP,LREN3,stock,2026-11-10,buy,100,9.60,0,nota_corretagem_11_2026,confirmed,
+XP,RADL3,stock,2026-11-12,buy,100,14.35,0,nota_corretagem_11_2026,confirmed,
+XP,AZZA3,stock,2026-11-23,buy,100,14.42,0,nota_corretagem_11_2026,confirmed,
+XP,TFCO4,stock,2026-11-23,buy,100,9.34,0,nota_corretagem_11_2026,confirmed,
+XP,USIM3,stock,2026-11-23,buy,100,4.86,0,nota_corretagem_11_2026,confirmed,
+XP,MRVE3,stock,2026-11-23,buy,100,4.37,0,nota_corretagem_11_2026,confirmed,
+XP,PLPL3,stock,2026-11-23,buy,100,4.13,0,nota_corretagem_11_2026,confirmed,
+XP,PGMN3,stock,2026-11-23,buy,100,2.34,0,nota_corretagem_11_2026,confirmed,
+XP,TRXF11,fii,2026-11-10,buy,10,58.95,0,nota_corretagem_11_2026,confirmed,
+XP,TRXF11,fii,2026-11-11,buy,10,57.30,0,nota_corretagem_11_2026,confirmed,
+XP,TRXF11,fii,2026-11-12,buy,10,55.65,0,nota_corretagem_11_2026,confirmed,
+XP,TRXF11,fii,2026-11-13,buy,10,54.70,0,nota_corretagem_11_2026,confirmed,
+XP,XPML11,fii,2026-11-11,buy,10,91.70,0,nota_corretagem_11_2026,confirmed,
+XP,XPML11,fii,2026-11-12,buy,5,90.00,0,nota_corretagem_11_2026,confirmed,
+XP,XPML11,fii,2026-11-19,buy,5,84.30,0,nota_corretagem_11_2026,confirmed,
+XP,GGRC11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$400 on 25/11
+XP,GARE11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$627 on 25/11
+XP,PVBI11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$582 on 25/11
+XP,TGAR11,fii,2026-11-16,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$580 on 25/11
+XP,MCCI11,fii,2026-11-19,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$516 on 25/11
+XP,MXRF11,fii,2026-11-19,buy,,,0,nota_corretagem_11_2026,missing_qty_price,position value ~R$416 on 25/11
