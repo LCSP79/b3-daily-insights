@@ -8,6 +8,7 @@ import {
   ingestYearAction,
   previewDigestAction,
   refreshEventsAction,
+  refreshBcbAction,
   sendDigestAction,
   type ActionState,
 } from "./actions";
@@ -33,7 +34,7 @@ export function ImportSeedForm() {
   return (
     <form action={action}>
       <button type="submit" disabled={pending}>
-        Importar operações do arquivo inicial
+        Importar carteira, aportes e renda fixa do arquivo inicial
       </button>
       <Result state={state} pending={pending} />
     </form>
@@ -111,6 +112,18 @@ export function RefreshEventsForm() {
     <form action={action}>
       <button type="submit" disabled={pending}>
         Atualizar proventos (carteira + próximo lote)
+      </button>
+      <Result state={state} pending={pending} />
+    </form>
+  );
+}
+
+export function RefreshBcbForm() {
+  const [state, action, pending] = useActionState(refreshBcbAction, null);
+  return (
+    <form action={action}>
+      <button type="submit" disabled={pending}>
+        Atualizar CDI, dólar australiano e Focus
       </button>
       <Result state={state} pending={pending} />
     </form>

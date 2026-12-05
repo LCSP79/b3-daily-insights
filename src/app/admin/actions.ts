@@ -19,6 +19,13 @@ import {
 import { loadTransactions } from "@/server/store";
 import { ownerEmail } from "@/server/email";
 import { ingestCrypto } from "@/server/crypto";
+import {
+  buildDashboard,
+  importPhase3Seeds,
+  refreshBcb,
+  snapshotValuation,
+} from "@/server/portfolio";
+import { dateInZone } from "@/core/calendar";
 
 export interface ActionState {
   ok: boolean;
@@ -58,9 +65,18 @@ export async function importSeedAction(): Promise<ActionState> {
       };
     }
     const pending = r.pending.map((p) => p.ticker).join(", ");
+    const seed = (name: string) => readFile(join(process.cwd(), "data/seed", name), "utf8");
+    const p3 = await importPhase3Seeds(await getDb(), {
+      cashFlows: await seed("cash_flows_seed.csv"),
+      fixedIncome: await seed("fixed_income_seed.csv"),
+      valuations: await seed("valuations_seed.csv"),
+    });
     return {
       ok: true,
-      message: `${r.inserted} operações novas importadas, ${r.existing} já existiam.`,
+      message:
+        `${r.inserted} operações novas importadas, ${r.existing} já existiam. ` +
+        `Aportes e retiradas: ${p3.flows.inserted} novos, ${p3.flows.existing} já existiam. ` +
+        `Renda fixa: ${p3.lots} títulos. Posições anotadas na planilha: ${p3.valuations}.`,
       detail: pending ? `Aguardando dados (quantidade/preço): ${pending}.` : undefined,
     };
   } catch (err) {
@@ -198,6 +214,31 @@ export async function refreshEventsAction(): Promise<ActionState> {
         `Lote: ${batch.ok + batch.empty} de ${batch.batch} emissores, ${batch.events} eventos.` +
         (errors.length ? ` ${errors.length} falharam (tentam de novo no próximo lote).` : ""),
       detail: errors.length ? errors.map((e) => `${e.code}: ${e.message}`).join("\n") : undefined,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function refreshBcbAction(): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const db = await getDb();
+    const r = await refreshBcb(db, dateInZone(new Date(), "America/Sao_Paulo"));
+    const dashboard = await buildDashboard(db);
+    if (dashboard) await snapshotValuation(db, dashboard);
+    const focus = r.focus
+      ? ` Focus de ${formatDate(r.focus.asOf)}: Selic ` +
+        Object.entries(r.focus.byYear)
+          .slice(0, 5)
+          .map(([y, v]) => `${y} ${v.toString().replace(".", ",")}%`)
+          .join(", ") +
+        "."
+      : "";
+    return {
+      ok: r.errors.length === 0,
+      message: `CDI: ${r.cdi} dias gravados. Dólar australiano: ${r.aud} dias.${focus}`,
+      detail: r.errors.length ? r.errors.join("\n") : undefined,
     };
   } catch (err) {
     return fail(err);

@@ -88,3 +88,16 @@
 - Owner: add `JOB_SECRET` (secret) and `APP_URL` (variable) in GitHub so the schedule can run after merge.
 - Fixed income and cash are not in the email totals yet (Phase 3, §4.10).
 - Buy-screen rules are placeholders until the owner defines them.
+
+## Phase 3 — Website: dashboard, CDI comparison and projection (in progress)
+
+What you can see now:
+
+- **Painel** (home page): total wealth, result on what you put in, what it would be if everything earned 100% of the CDI, yearly return (TIR) against the CDI's, and how many months of A$ 6.000 the portfolio covers. Below: a month-by-month chart (real value, CDI-only value, net contributions), allocation by class, today's insights, upcoming data-com, every position with result and proventos, and each CDB/LCA/LCI.
+- **Projeção**: year-by-year chart to 2040 (contributions vs interest), with the Focus and fixed 13,65% scenarios, and a table for 2030, 2035 and 2040.
+- **Each asset** (click a ticker): price chart with your average price and your purchases marked, plus the proventos table showing what you received.
+- **Oportunidades**: today's list under the provisional rules, until the "buy the dip in healthy companies" rules are approved.
+
+New data: CDI, Australian dollar and Focus come from the Banco Central every day; contributions, fixed income and the workbook's typed totals are imported once from the seed files.
+
+To start: in Administração, press "Importar carteira…" and then "Atualizar CDI, dólar australiano e Focus".

@@ -258,7 +258,7 @@ export async function refreshNextBatch(
 }
 
 /** Per-ticker events (via ISIN). */
-async function eventsForTickers(db: Db, tickers: readonly string[]) {
+export async function eventsForTickers(db: Db, tickers: readonly string[]) {
   const isins = await getIsins(db, tickers);
   const byIsin = await getEventsByIsin(db, [...new Set(isins.values())]);
   const out = new Map<string, CorporateEvent[]>();
@@ -319,6 +319,23 @@ function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
 
 /** Build the three-section digest for a session from what is in the database. */
 export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> {
+  const { position, insights, held } = await buildHoldings(db, sessionDate);
+  const screen = runScreen(await screenCandidates(db, sessionDate), PROVISIONAL_RULES, {
+    excludeTickers: new Set(held),
+  });
+  return { sessionDate, position, insights, screen };
+}
+
+export interface UpcomingDistribution {
+  ticker: string;
+  exDate: string;
+  payDate?: string;
+  amountPerUnit: number;
+  kind: "dividendo" | "jcp" | "rendimento";
+}
+
+/** B3 and crypto holdings on a session: position table, insights and events. */
+export async function buildHoldings(db: Db, sessionDate: string) {
   const stored = await loadTransactions(db);
   const tickers = [...new Set(stored.map((t) => t.ticker))];
   const events = await eventsForTickers(db, tickers);
@@ -399,14 +416,17 @@ export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> 
   );
 
   const insights = generateInsights(position, { range52w, upcomingDistributions });
-  const screen = runScreen(await screenCandidates(db, sessionDate), PROVISIONAL_RULES, {
-    excludeTickers: new Set(held),
-  });
-
-  return { sessionDate, position, insights, screen };
+  return {
+    position,
+    insights,
+    held,
+    transactions,
+    events,
+    upcomingDistributions: upcomingDistributions as UpcomingDistribution[],
+  };
 }
 
-async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[]> {
+export async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[]> {
   const bars = await getBars(db, addDays(sessionDate, -100), sessionDate);
   const kinds = new Map(
     (

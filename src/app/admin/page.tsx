@@ -16,6 +16,7 @@ import { addDays } from "@/core/calendar";
 import {
   DigestForms,
   ImportSeedForm,
+  RefreshBcbForm,
   IngestDayForm,
   IngestYearForm,
   RefreshEventsForm,
@@ -86,9 +87,19 @@ async function AdminContent() {
       <section className="card">
         <h2>1. Carteira</h2>
         <p className="muted">
-          Importa as operações da XP do arquivo inicial. Pode repetir: nada é duplicado.
+          Importa as operações da XP e da Binance, os aportes e retiradas, a renda fixa e as
+          posições anotadas na planilha. Pode repetir: nada é duplicado.
         </p>
         <ImportSeedForm />
+      </section>
+
+      <section className="card">
+        <h2>Banco Central</h2>
+        <p className="muted">
+          CDI diário, dólar australiano (PTAX) e a expectativa da Selic no Focus. O job diário já
+          atualiza sozinho; use o botão para carregar a primeira vez.
+        </p>
+        <RefreshBcbForm />
       </section>
 
       <section className="card">

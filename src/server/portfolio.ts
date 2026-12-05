@@ -1,0 +1,366 @@
+import type { Db } from "mongodb";
+import { addDays } from "@/core/calendar";
+import { parseCsv } from "@/core/csv";
+import { cdiShadow, monthEnds, xirr, xirrFlows, type CashFlow } from "@/core/finance";
+import {
+  lotLabel,
+  parseFixedIncomeCsv,
+  valueFixedIncome,
+  type LotValue,
+} from "@/core/fixed-income";
+import { audPerBrl, focusRatePath, OWNER_PLAN, project, reserveMonths } from "@/core/projection";
+import type { DailyPosition } from "@/core/report";
+import type { Insight } from "@/core/insights";
+import { fetchCdi, fetchFocusSelic, fetchPtaxAud, type FetchOptions, type FocusSelic } from "./bcb";
+import { buildHoldings, type UpcomingDistribution } from "./jobs";
+import {
+  ensureSchema,
+  getCdi,
+  getSetting,
+  lastRateDate,
+  latestAud,
+  latestQuoteDate,
+  loadCashFlows,
+  loadFixedIncome,
+  loadValuations,
+  replaceFixedIncome,
+  saveRates,
+  saveValuations,
+  setSetting,
+  upsertCashFlows,
+  type CashFlowDoc,
+  type ValuationDoc,
+} from "./store";
+
+/** Phase 3 history starts with the first aporte (May 2025). */
+export const HISTORY_START = "2025-05-01";
+export const MONTHLY_COST_AUD = 6000;
+export const RESERVE_ALERT_MONTHS = 6;
+export const FIXED_SCENARIO_RATE = 0.1365;
+
+/* ------------------------------------------------------------------ */
+/* BCB refresh                                                         */
+/* ------------------------------------------------------------------ */
+
+export interface BcbRefresh {
+  cdi: number;
+  aud: number;
+  focus: FocusSelic | null;
+  errors: string[];
+}
+
+export async function refreshBcb(
+  db: Db,
+  today: string,
+  opts: FetchOptions = {},
+): Promise<BcbRefresh> {
+  await ensureSchema(db);
+  const errors: string[] = [];
+  const since = async (series: "cdi" | "aud") => {
+    const last = await lastRateDate(db, series);
+    // Re-read the last week: BCB occasionally revises the latest figures.
+    return last ? addDays(last, -7) : HISTORY_START;
+  };
+
+  let cdi = 0;
+  try {
+    const rows = await fetchCdi(await since("cdi"), today, opts);
+    cdi = await saveRates(
+      db,
+      rows.map((r) => ({ _id: `cdi:${r.date}`, series: "cdi", date: r.date, value: r.value })),
+    );
+  } catch (err) {
+    errors.push(`CDI: ${err instanceof Error ? err.message : err}`);
+  }
+
+  let aud = 0;
+  try {
+    const rows = await fetchPtaxAud(await since("aud"), today, opts);
+    aud = await saveRates(
+      db,
+      rows.map((r) => ({
+        _id: `aud:${r.date}`,
+        series: "aud",
+        date: r.date,
+        buy: r.buy,
+        sell: r.sell,
+      })),
+    );
+  } catch (err) {
+    errors.push(`AUD: ${err instanceof Error ? err.message : err}`);
+  }
+
+  let focus: FocusSelic | null = null;
+  try {
+    focus = await fetchFocusSelic(opts);
+    if (focus) await setSetting(db, "focus_selic", focus);
+  } catch (err) {
+    errors.push(`Focus: ${err instanceof Error ? err.message : err}`);
+  }
+  return { cdi, aud, focus, errors };
+}
+
+/* ------------------------------------------------------------------ */
+/* Seeds                                                               */
+/* ------------------------------------------------------------------ */
+
+export function parseCashFlowsCsv(text: string, source: string): CashFlowDoc[] {
+  const seen = new Map<string, number>();
+  return parseCsv(text).map((r) => {
+    const type = r.type === "retirada" ? "retirada" : "aporte";
+    const amount = Number(r.amount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date ?? "") || !Number.isFinite(amount) || amount <= 0) {
+      throw new Error(`invalid cash flow row: ${JSON.stringify(r)}`);
+    }
+    const base = `${r.date}|${r.account}|${type}|${amount.toFixed(2)}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return { _id: `${base}|${n}`, date: r.date!, account: r.account!, type, amount, source };
+  });
+}
+
+export function parseValuationsCsv(text: string): ValuationDoc[] {
+  return parseCsv(text).map((r) => ({
+    _id: r.date!,
+    date: r.date!,
+    total: Number(r.total),
+    byClass: {
+      fixed_income_and_cash: Number(r.fixed_income_and_cash),
+      crypto: Number(r.crypto),
+      equities: Number(r.equities),
+      fii: Number(r.fiis),
+    },
+    source: "manual" as const,
+    savedAt: new Date(),
+  }));
+}
+
+export async function importPhase3Seeds(
+  db: Db,
+  files: { cashFlows: string; fixedIncome: string; valuations: string },
+) {
+  await ensureSchema(db);
+  const flows = await upsertCashFlows(
+    db,
+    parseCashFlowsCsv(files.cashFlows, "seed:cash_flows_seed.csv"),
+  );
+  const lots = await replaceFixedIncome(db, parseFixedIncomeCsv(files.fixedIncome));
+  const valuations = await saveValuations(db, parseValuationsCsv(files.valuations), false);
+  return { flows, lots, valuations };
+}
+
+/* ------------------------------------------------------------------ */
+/* Dashboard                                                           */
+/* ------------------------------------------------------------------ */
+
+export type AllocationKey = "stock" | "fii" | "etf" | "crypto" | "fixed_income" | "cash";
+
+export const ALLOCATION_LABELS: Record<AllocationKey, string> = {
+  stock: "Ações",
+  fii: "FIIs",
+  etf: "ETFs",
+  crypto: "Cripto",
+  fixed_income: "Renda fixa",
+  cash: "Saldo em conta",
+};
+
+export interface MonthPoint {
+  month: string; // YYYY-MM
+  date: string; // last day with data in the month
+  contributed: number;
+  shadow: number;
+  real: number | null;
+}
+
+export interface Dashboard {
+  sessionDate: string;
+  holdings: DailyPosition;
+  insights: Insight[];
+  upcoming: UpcomingDistribution[];
+  fixedIncome: (LotValue & { label: string })[];
+  fixedIncomeTotal: number;
+  cash: number;
+  total: number;
+  contributed: number;
+  gain: number;
+  shadow: { date: string; value: number; gain: number } | null;
+  /** Gain as a fraction of the CDI shadow's gain (the workbook's "% CDI"). */
+  pctOfCdi: number | null;
+  xirr: { portfolio: number | null; cdi: number | null };
+  reserve: { months: number; totalAud: number; audPerBrl: number; date: string } | null;
+  allocation: { key: AllocationKey; label: string; value: number; weight: number }[];
+  monthly: MonthPoint[];
+  notes: string[];
+}
+
+export async function buildDashboard(db: Db, sessionDate?: string): Promise<Dashboard | null> {
+  const session = sessionDate ?? (await latestQuoteDate(db));
+  if (!session) return null;
+
+  const [holdingsView, lots, flowDocs, cdi, valuations, audDoc] = await Promise.all([
+    buildHoldings(db, session),
+    loadFixedIncome(db),
+    loadCashFlows(db),
+    getCdi(db, HISTORY_START),
+    loadValuations(db),
+    latestAud(db, session),
+  ]);
+  const notes: string[] = [];
+
+  const fi = valueFixedIncome(lots, session, cdi).map((v) => ({ ...v, label: lotLabel(v.lot) }));
+  const cash = fi.filter((v) => v.lot.product === "Saldo").reduce((s, v) => s + v.value, 0);
+  const fixedIncome = fi.filter((v) => v.lot.product !== "Saldo");
+  const fixedIncomeTotal = fixedIncome.reduce((s, v) => s + v.value, 0);
+  if (fi.some((v) => v.basis === "estimated"))
+    notes.push("Renda fixa: último valor informado pela XP, corrigido pelo CDI desde então.");
+  if (lots.length === 0) notes.push("Renda fixa ainda não importada (Administração → Carteira).");
+
+  const holdings = holdingsView.position;
+  const total = holdings.total.marketValue + fixedIncomeTotal + cash;
+
+  const flows: CashFlow[] = flowDocs
+    .filter((f) => f.date <= session)
+    .map((f) => ({ date: f.date, amount: f.type === "retirada" ? -f.amount : f.amount }));
+  const contributed = flows.reduce((s, f) => s + f.amount, 0);
+  if (flows.length === 0) notes.push("Aportes ainda não importados (Administração → Carteira).");
+
+  const shadowSeries = cdiShadow(
+    flows,
+    cdi.filter((c) => c.date <= session),
+  );
+  const lastShadow = shadowSeries.at(-1);
+  const shadow = lastShadow
+    ? {
+        date: lastShadow.date,
+        value: lastShadow.value,
+        gain: lastShadow.value - lastShadow.contributed,
+      }
+    : null;
+  if (cdi.length === 0)
+    notes.push("CDI ainda não carregado (Administração → Atualizar dados do Banco Central).");
+  else if (shadow && shadow.date < session)
+    notes.push(`CDI publicado até ${shadow.date.split("-").reverse().join("/")}.`);
+
+  const gain = total - contributed;
+  const pctOfCdi = shadow && shadow.gain > 0 ? gain / shadow.gain : null;
+
+  const xirrPortfolio = flows.length ? xirr(xirrFlows(flows, session, total)) : null;
+  const xirrCdi = shadow ? xirr(xirrFlows(flows, shadow.date, shadow.value)) : null;
+
+  let reserve: Dashboard["reserve"] = null;
+  if (audDoc?.buy && audDoc.sell) {
+    const rate = audPerBrl(audDoc.buy, audDoc.sell);
+    reserve = {
+      months: reserveMonths(total, rate, MONTHLY_COST_AUD),
+      totalAud: total * rate,
+      audPerBrl: rate,
+      date: audDoc.date,
+    };
+  }
+
+  // Allocation by broad class.
+  const byKey = new Map<AllocationKey, number>();
+  const add = (k: AllocationKey, v: number) => byKey.set(k, (byKey.get(k) ?? 0) + v);
+  for (const c of holdings.byClass) {
+    const k: AllocationKey =
+      c.assetClass === "fii"
+        ? "fii"
+        : c.assetClass === "etf"
+          ? "etf"
+          : c.assetClass === "crypto"
+            ? "crypto"
+            : "stock";
+    add(k, c.marketValue);
+  }
+  add("fixed_income", fixedIncomeTotal);
+  add("cash", cash);
+  const order: AllocationKey[] = ["fixed_income", "stock", "fii", "etf", "crypto", "cash"];
+  const allocation = order
+    .filter((k) => (byKey.get(k) ?? 0) > 0)
+    .map((k) => ({
+      key: k,
+      label: ALLOCATION_LABELS[k],
+      value: byKey.get(k)!,
+      weight: byKey.get(k)! / total,
+    }));
+
+  // Month by month: contributions, CDI shadow and the real value where known.
+  const realByDate = new Map(valuations.map((v) => [v.date, v.total]));
+  realByDate.set(session, total);
+  const realDates = [...realByDate.keys()].sort();
+  const monthly: MonthPoint[] = monthEnds(shadowSeries).map((p) => {
+    const month = p.date.slice(0, 7);
+    const inMonth = realDates.filter((d) => d.slice(0, 7) === month);
+    const last = inMonth.at(-1);
+    return {
+      month,
+      date: p.date,
+      contributed: p.contributed,
+      shadow: p.value,
+      real: last ? realByDate.get(last)! : null,
+    };
+  });
+
+  const upcoming = holdingsView.upcomingDistributions
+    .filter((u) => u.exDate <= addDays(session, 45))
+    .sort((a, b) => a.exDate.localeCompare(b.exDate));
+
+  return {
+    sessionDate: session,
+    holdings,
+    insights: holdingsView.insights,
+    upcoming,
+    fixedIncome,
+    fixedIncomeTotal,
+    cash,
+    total,
+    contributed,
+    gain,
+    shadow,
+    pctOfCdi,
+    xirr: { portfolio: xirrPortfolio, cdi: xirrCdi },
+    reserve,
+    allocation,
+    monthly,
+    notes,
+  };
+}
+
+/** Store the computed total for the session, so the real line grows by itself. */
+export async function snapshotValuation(db: Db, d: Dashboard) {
+  const byClass: Record<string, number> = {};
+  for (const a of d.allocation) byClass[a.key] = a.value;
+  return saveValuations(db, [
+    {
+      _id: d.sessionDate,
+      date: d.sessionDate,
+      total: d.total,
+      byClass,
+      source: "computed",
+      savedAt: new Date(),
+    },
+  ]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Projection                                                          */
+/* ------------------------------------------------------------------ */
+
+export const PROJECTION_YEARS = [2030, 2035, 2040] as const;
+
+export async function buildProjection(
+  db: Db,
+  base: Pick<Dashboard, "sessionDate" | "total" | "contributed">,
+) {
+  const focus = await getSetting<FocusSelic>(db, "focus_selic");
+  const start = {
+    startDate: base.sessionDate,
+    startValue: base.total,
+    startContributed: base.contributed,
+    until: "2040-12",
+    plan: OWNER_PLAN,
+  };
+  const fixed = project({ ...start, rateForYear: () => FIXED_SCENARIO_RATE });
+  const focusPts = focus ? project({ ...start, rateForYear: focusRatePath(focus.byYear) }) : null;
+  return { focus, fixed, focusPts, plan: OWNER_PLAN };
+}

@@ -17,6 +17,13 @@ import { displayStatus, issuerCoverage, recentRuns, storageStats } from "@/serve
 import type { SendEmail } from "@/server/email";
 import { closeCandleStart, ingestCrypto } from "@/server/crypto";
 import { renderDigestText } from "@/core/digest";
+import {
+  buildDashboard,
+  buildProjection,
+  importPhase3Seeds,
+  refreshBcb,
+  snapshotValuation,
+} from "@/server/portfolio";
 import { cotahistFile, SEED_PRICES_D1, SEED_PRICES_D2 } from "../fixtures/cotahist";
 
 /**
@@ -251,6 +258,81 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     const old = { status: "running" as const, startedAt: new Date(Date.now() - 10 * 60_000) };
     expect(displayStatus(old)).toBe("interrupted");
     expect(displayStatus({ ...old, startedAt: new Date() })).toBe("running");
+  });
+
+  it("Phase 3: imports flows, fixed income and valuations idempotently", async () => {
+    const seed = (n: string) => readFileSync(join(process.cwd(), "data/seed", n), "utf8");
+    const files = {
+      cashFlows: seed("cash_flows_seed.csv"),
+      fixedIncome: seed("fixed_income_seed.csv"),
+      valuations: seed("valuations_seed.csv"),
+    };
+    const first = await importPhase3Seeds(db, files);
+    expect(first.flows.inserted).toBe(97);
+    expect(first.lots).toBe(13);
+    const again = await importPhase3Seeds(db, files);
+    expect(again.flows).toEqual({ inserted: 0, existing: 97 });
+  });
+
+  it("Phase 3: loads CDI, AUD and Focus from (fake) BCB", async () => {
+    const cdiRows = readFileSync(
+      join(process.cwd(), "tests/fixtures/cdi-bcb-2025-2026.csv"),
+      "utf8",
+    )
+      .trim()
+      .split("\n")
+      .slice(1)
+      .map((l) => {
+        const [d, v] = l.split(",");
+        return { data: `${d!.slice(8, 10)}/${d!.slice(5, 7)}/${d!.slice(0, 4)}`, valor: v };
+      });
+    const fake: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("sgs.12")) return Response.json(cdiRows);
+      if (url.includes("PTAX"))
+        return Response.json({
+          value: [
+            {
+              cotacaoCompra: 3.4914,
+              cotacaoVenda: 3.4938,
+              dataHoraCotacao: "2026-12-04 13:05:00.0",
+            },
+          ],
+        });
+      return Response.json({
+        value: [
+          { Data: "2026-11-27", DataReferencia: "2026", Mediana: 13.75 },
+          { Data: "2026-11-27", DataReferencia: "2027", Mediana: 13 },
+          { Data: "2026-11-20", DataReferencia: "2026", Mediana: 14 },
+        ],
+      });
+    };
+    const r = await refreshBcb(db, "2026-12-05", { fetchImpl: fake });
+    expect(r.errors).toEqual([]);
+    expect(r.cdi).toBe(390);
+    expect(r.focus).toEqual({ asOf: "2026-11-27", byYear: { "2026": 13.75, "2027": 13 } });
+  });
+
+  it("Phase 3: builds the dashboard and projection", async () => {
+    const d = (await buildDashboard(db, "2026-12-04"))!;
+    expect(d.contributed).toBeCloseTo(249_981.75, 2);
+    // Acceptance (PLAN §4.10): CDI shadow on 04/12/2026 within R$ 1 of the workbook.
+    expect(Math.abs(d.shadow!.value - 279_633.99)).toBeLessThan(1);
+    expect(d.fixedIncomeTotal + d.cash).toBeCloseTo(174_640.05 + 2_515.77, 2);
+    expect(d.total).toBeCloseTo(d.holdings.total.marketValue + d.fixedIncomeTotal + d.cash, 6);
+    expect(d.reserve!.months).toBeGreaterThan(0);
+    expect(d.allocation.reduce((s, a) => s + a.weight, 0)).toBeCloseTo(1, 9);
+    const m = d.monthly.find((x) => x.month === "2026-11")!;
+    expect(m.real).toBe(259_854); // last manual snapshot in November
+    expect(d.monthly.at(-1)!.real).toBeCloseTo(d.total, 6);
+    expect(d.xirr.cdi!).toBeGreaterThan(0.13);
+
+    expect(await snapshotValuation(db, d)).toBe(0); // manual snapshot for 04/12 wins
+    const p = await buildProjection(db, d);
+    expect(p.focusPts!.find((x) => x.month === "2030-12")!.contributed).toBeCloseTo(
+      d.contributed + 440_000 + 240_000,
+      2,
+    );
   });
 
   it("reports storage use", async () => {

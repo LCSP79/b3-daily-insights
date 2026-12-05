@@ -68,3 +68,12 @@ The scaffold ships with `cacheComponents: true`. Route-segment `dynamic` config 
 Magic-link sessions need a token store, so Auth.js uses the MongoDB adapter (`users`, `accounts`, `sessions`, `verification_tokens` collections). The `signIn` callback rejects any email not in `ALLOWED_EMAILS`, both before sending the link and when it is used. Auth.js v5 is still published as beta; pin the exact version and review on upgrade.
 
 Email provider: **Resend proposed, pending owner approval.** For the pilot, mail can be sent from Resend's test sender to the owner's own address only; a verified sending domain is needed later.
+
+## Phase 3: valuation, CDI and projection (2026-12-06)
+
+- **Fixed income is valued from XP's last figure**, accrued by the contracted % of CDI after that date. Accruing each lot from its principal since the application date came out ~0.6% above XP for every lot (R$ 1.113 in total on 04/12/2026); the cause is not known yet, so that method is not used.
+- **CDI shadow** reproduces the owner's workbook: value at the end of business day d = previous value × (1 + CDI_d) + net flow of d. Gross, no income tax. Checked against the workbook to within R$ 1 (R$ 279.633,99 on 04/12/2026). The workbook's CDI sheet had a few weekend rows that its own formulas skipped; the test fixture drops them.
+- **"% do CDI"** follows the workbook: portfolio gain ÷ CDI-shadow gain. TIR (XIRR) is shown beside it.
+- **Real-value history**: the 26 totals typed in the workbook (from 08/06/2026) are imported as "manual"; from now on the daily job stores the app's computed total. A manual figure is never overwritten.
+- **Projection**: monthly compounding at the scenario's annual rate, then the month's contribution. Scenarios: Focus (median Selic per year − 0,10 p.p., last year held) and a fixed 13,65%. May's R$ 60.000 replaces that month's R$ 10.000 until the owner confirms otherwise (`OWNER_PLAN.yearly.mode`).
+- **Charts are hand-built SVG** (no chart library): small, server-rendered data, client hover layer. Palette is the dataviz reference instance, validated light and dark.
