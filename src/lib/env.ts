@@ -17,6 +17,13 @@ const serverEnvSchema = z.object({
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 
+/** Names (never values) of variables that are missing or invalid. */
+export function listEnvProblems(source: NodeJS.ProcessEnv = process.env): string[] {
+  const parsed = serverEnvSchema.safeParse(source);
+  if (parsed.success) return [];
+  return [...new Set(parsed.error.issues.map((i) => i.path.join(".")))];
+}
+
 let cached: ServerEnv | undefined;
 
 export function getServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEnv {

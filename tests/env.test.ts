@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getServerEnv } from "@/lib/env";
+import { getServerEnv, listEnvProblems } from "@/lib/env";
 
 const valid = {
   MONGODB_URI: "mongodb+srv://user:pass@cluster.example.mongodb.net",
@@ -18,6 +18,12 @@ describe("getServerEnv", () => {
 
   it("names every missing variable in the error", () => {
     expect(() => getServerEnv({} as NodeJS.ProcessEnv)).toThrow(/MONGODB_URI.*AUTH_SECRET/);
+  });
+
+  it("lists problem variable names without values", () => {
+    expect(listEnvProblems(valid)).toEqual([]);
+    const problems = listEnvProblems({ ...valid, AUTH_SECRET: "x", EMAIL_FROM: undefined });
+    expect(problems.sort()).toEqual(["AUTH_SECRET", "EMAIL_FROM"]);
   });
 
   it("rejects a short JOB_SECRET", () => {
