@@ -6,35 +6,17 @@
 const BASE = "https://sistemaswebb3-listados.b3.com.br";
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64");
 
+const company = (code: string) =>
+  `${BASE}/listedCompaniesProxy/CompanyCall/GetListedSupplementCompany/${b64({ issuingCompany: code, language: "pt-br" })}`;
+const fund = (code: string) =>
+  `${BASE}/fundsProxy/fundsCall/GetListedSupplementFunds/${b64({ cnpj: "0", identifierFund: code, typeFund: 7 })}`;
+
 const endpoints: [string, string][] = [
-  [
-    "stock supplement BBDC",
-    `${BASE}/listedCompaniesProxy/CompanyCall/GetListedSupplementCompany/${b64({ issuingCompany: "BBDC", language: "pt-br" })}`,
-  ],
-  [
-    "stock supplement BBAS",
-    `${BASE}/listedCompaniesProxy/CompanyCall/GetListedSupplementCompany/${b64({ issuingCompany: "BBAS", language: "pt-br" })}`,
-  ],
-  [
-    "stock cash dividends BRADESCO",
-    `${BASE}/listedCompaniesProxy/CompanyCall/GetListedCashDividends/${b64({ language: "pt-br", pageNumber: 1, pageSize: 20, tradingName: "BRADESCO" })}`,
-  ],
-  [
-    "fund supplement XPML",
-    `${BASE}/fundsProxy/fundsCall/GetListedSupplementFunds/${b64({ cnpj: "0", identifierFund: "XPML", typeFund: 7 })}`,
-  ],
-  [
-    "fund detail XPML",
-    `${BASE}/fundsProxy/fundsCall/GetDetailFundSIG/${b64({ typeFund: 7, identifierFund: "XPML" })}`,
-  ],
-  [
-    "fund events XPML",
-    `${BASE}/fundsProxy/fundsCall/GetListedPreviousCashDividendsFunds/${b64({ identifierFund: "XPML", typeFund: 7, pageNumber: 1, pageSize: 20 })}`,
-  ],
-  [
-    "etf supplement GOLD",
-    `${BASE}/fundsProxy/fundsCall/GetListedSupplementFunds/${b64({ cnpj: "0", identifierFund: "GOLD", typeFund: 20 })}`,
-  ],
+  ["stock supplement MGLU (reverse split 2024)", company("MGLU")],
+  ["stock supplement TAEE (units)", company("TAEE")],
+  ["stock supplement PLPL", company("PLPL")],
+  ["fund supplement TRXF", fund("TRXF")],
+  ["fund supplement MXRF", fund("MXRF")],
 ];
 
 function shape(v: unknown, depth = 0): string {
@@ -76,7 +58,7 @@ async function main() {
         const list = root?.[key];
         if (Array.isArray(list)) {
           console.log(`${key}: ${list.length} items; first 3:`);
-          console.log(JSON.stringify(list.slice(0, 3), null, 1));
+          console.log(JSON.stringify(key === "stockDividends" ? list : list.slice(0, 3), null, 1));
         }
       }
       if (root) console.log(`top-level keys: ${Object.keys(root).join(", ")}`);
