@@ -173,6 +173,16 @@ describe("end to end: COTAHIST → positions → digest", () => {
     expect(text).toMatch(/^ {2}GOLD11 {2}1\.000 × R\$ 22,61 \(PM R\$ 23,54\)/m);
   });
 
+  it("says the day change is unknown instead of showing 0%", () => {
+    const noPrev = new Map<string, Quote>(
+      [...quotes].map(([t, q]) => [t, { date: q.date, close: q.close }]),
+    );
+    const pos = buildDailyPosition({ sessionDate: "2026-12-04", positions, quotes: noPrev });
+    const d = { ...digest, position: pos };
+    expect(renderDigestText(d)).toContain("No dia: sem cotação do pregão anterior para comparar");
+    expect(digestSubject(d)).not.toContain("no dia");
+  });
+
   it("builds a subject line with total and day change", () => {
     expect(digestSubject(digest)).toMatch(
       /^Carteira em 04\/12\/2026: R\$ [\d.]+,\d{2} · [+−-]\d+,\d% no dia$/,

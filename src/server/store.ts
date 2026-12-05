@@ -263,13 +263,27 @@ export async function getRun(db: Db, scope: "day" | "year", key: string) {
   return db.collection<IngestRunDoc>(COLLECTIONS.ingestRuns).findOne({ _id: `${scope}:${key}` });
 }
 
+/** Recent runs, leaving out the per-day markers written by yearly loads. */
 export async function recentRuns(db: Db, limit = 10) {
   return db
     .collection<IngestRunDoc>(COLLECTIONS.ingestRuns)
-    .find()
+    .find({ message: { $not: /^from yearly/ } })
     .sort({ startedAt: -1 })
     .limit(limit)
     .toArray();
+}
+
+/** A run still "running" after this long was cut off (functions stop at 300 s). */
+export const STALE_RUN_MS = 6 * 60 * 1000;
+
+export function displayStatus(
+  run: Pick<IngestRunDoc, "status" | "startedAt">,
+  now = new Date(),
+): RunStatus | "interrupted" {
+  if (run.status === "running" && now.getTime() - run.startedAt.getTime() > STALE_RUN_MS) {
+    return "interrupted";
+  }
+  return run.status;
 }
 
 export async function getDigestRecord(db: Db, sessionDate: string) {

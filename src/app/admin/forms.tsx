@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   importSeedAction,
   ingestDayAction,
@@ -11,6 +12,11 @@ import {
 } from "./actions";
 
 function Result({ state, pending }: { state: ActionState | null; pending: boolean }) {
+  const router = useRouter();
+  // Refresh the status and run list once an action finishes.
+  useEffect(() => {
+    if (state) router.refresh();
+  }, [state, router]);
   if (pending) return <p className="muted">Executando… pode levar até alguns minutos.</p>;
   if (!state) return null;
   return (

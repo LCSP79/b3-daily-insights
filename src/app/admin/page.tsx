@@ -5,13 +5,22 @@ import { getSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { sessionToReport } from "@/core/calendar";
 import { formatDate } from "@/core/format";
-import { recentRuns, storageStats } from "@/server/store";
+import { displayStatus, recentRuns, storageStats, type RunStatus } from "@/server/store";
 import { DigestForms, ImportSeedForm, IngestDayForm, IngestYearForm } from "./forms";
 
 /** Server actions on this page download B3 files and can take a while. */
 export const maxDuration = 300;
 
 const FREE_TIER_MB = 512;
+
+const STATUS_LABELS: Record<RunStatus | "interrupted", string> = {
+  ok: "concluído",
+  running: "em andamento",
+  interrupted: "interrompido",
+  not_published: "aguardando a B3",
+  not_trading_day: "sem pregão",
+  error: "erro",
+};
 
 export default function AdminPage() {
   return (
@@ -100,7 +109,7 @@ async function AdminContent() {
                 <tr key={r._id}>
                   <td>{r.scope === "day" ? `Pregão ${formatDate(r.key)}` : `Ano ${r.key}`}</td>
                   <td>
-                    {r.status}
+                    {STATUS_LABELS[displayStatus(r)]}
                     {r.message ? ` — ${r.message}` : ""}
                   </td>
                   <td>{r.rows ?? "—"}</td>

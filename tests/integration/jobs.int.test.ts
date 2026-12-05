@@ -11,7 +11,7 @@ import {
   runDaily,
   sendDigest,
 } from "@/server/jobs";
-import { storageStats } from "@/server/store";
+import { displayStatus, recentRuns, storageStats } from "@/server/store";
 import type { SendEmail } from "@/server/email";
 import { renderDigestText } from "@/core/digest";
 import { cotahistFile, SEED_PRICES_D1, SEED_PRICES_D2 } from "../fixtures/cotahist";
@@ -150,6 +150,18 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       session: "2026-12-04",
     });
     expect(sent).toHaveLength(1);
+  });
+
+  it("lists recent runs without the per-day markers of yearly loads", async () => {
+    const runs = await recentRuns(db, 50);
+    expect(runs.some((r) => r.message?.startsWith("from yearly"))).toBe(false);
+    expect(runs.some((r) => r._id === "year:2025")).toBe(true);
+  });
+
+  it("shows a run stuck in 'running' for minutes as interrupted", () => {
+    const old = { status: "running" as const, startedAt: new Date(Date.now() - 10 * 60_000) };
+    expect(displayStatus(old)).toBe("interrupted");
+    expect(displayStatus({ ...old, startedAt: new Date() })).toBe("running");
   });
 
   it("reports storage use", async () => {

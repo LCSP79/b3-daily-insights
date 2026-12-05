@@ -40,9 +40,9 @@ export function renderDigestText(d: Digest): string {
   lines.push(
     `Total: ${formatBRL(p.total.marketValue)} | Resultado: ${formatSignedBRL(p.total.pnl)}` +
       (p.total.pnlPct !== null ? ` (${formatSignedPct(p.total.pnlPct)})` : "") +
-      (p.total.dayChangePct !== null
+      (p.total.dayChangePct !== null && p.total.dayChangeValue !== null
         ? ` | No dia: ${formatSignedBRL(p.total.dayChangeValue)} (${formatSignedPct(p.total.dayChangePct)})`
-        : ""),
+        : " | No dia: sem cotação do pregão anterior para comparar"),
     "",
   );
 

@@ -55,7 +55,8 @@ export interface DailyPosition {
     marketValue: number;
     pnl: number;
     pnlPct: number | null;
-    dayChangeValue: number;
+    /** Null when no holding has a previous-session price to compare with. */
+    dayChangeValue: number | null;
     dayChangePct: number | null;
   };
   missingPrices: string[];
@@ -154,8 +155,11 @@ export function buildDailyPosition(input: DailyPositionInput): DailyPosition {
 
   const costBasis = rows.reduce((s, r) => s + r.costBasis, 0);
   const pnl = rows.reduce((s, r) => s + (r.pnl ?? 0), 0);
-  const dayChangeValue = rows.reduce((s, r) => s + (r.dayChangeValue ?? 0), 0);
-  const prevValue = totalValue - dayChangeValue;
+  const hasDayChange = rows.some((r) => r.dayChangeValue !== null);
+  const dayChangeValue = hasDayChange
+    ? rows.reduce((s, r) => s + (r.dayChangeValue ?? 0), 0)
+    : null;
+  const prevValue = dayChangeValue !== null ? totalValue - dayChangeValue : 0;
 
   return {
     sessionDate: input.sessionDate,
@@ -167,7 +171,7 @@ export function buildDailyPosition(input: DailyPositionInput): DailyPosition {
       pnl,
       pnlPct: costBasis > 0 ? pnl / costBasis : null,
       dayChangeValue,
-      dayChangePct: prevValue > 0 ? dayChangeValue / prevValue : null,
+      dayChangePct: dayChangeValue !== null && prevValue > 0 ? dayChangeValue / prevValue : null,
     },
     missingPrices: rows.filter((r) => r.stalePrice).map((r) => r.ticker),
   };
