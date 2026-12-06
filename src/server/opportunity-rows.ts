@@ -78,6 +78,14 @@ export function toRow(
     sector: x.sector ?? null,
     targets: targets?.get(x.metrics.ticker) ?? null,
     position: positions?.get(x.metrics.ticker) ?? null,
+    rules: DIP_RULES.filter((r) => r.kinds.includes(m.kind)).map((r) => {
+      const i = x.failedIds.indexOf(r.id);
+      return {
+        label: r.label,
+        ok: x.missingIds.includes(r.id) ? null : i < 0,
+        why: i >= 0 ? x.failed[i] : undefined,
+      };
+    }),
     healthRules: m.fund
       ? DIP_RULES.filter((r) => HEALTH_RULES.includes(r.id)).map((r) => ({
           label: r.label,
@@ -105,6 +113,8 @@ export interface Analysis {
   rows: Map<string, OpportunityRow>;
   stocks: { hits: OpportunityRow[]; held: OpportunityRow[]; examined: number };
   fiis: { hits: OpportunityRow[]; held: OpportunityRow[]; examined: number };
+  /** Every other asset examined (for "Por que não está na lista?"). */
+  others: OpportunityRow[];
 }
 
 /** The day's screen (cached) as rows, ranked within stocks and within FIIs. */
@@ -114,7 +124,7 @@ export async function loadAnalysis(db: Db, session: string): Promise<Analysis> {
     targetsFor(
       db,
       session,
-      [...screen.hits, ...screen.heldOthers]
+      [...screen.hits, ...screen.heldOthers, ...(screen.others ?? [])]
         .filter((x) => x.metrics.kind !== "fii")
         .map((x) => x.metrics.ticker),
     ),
@@ -132,8 +142,12 @@ export async function loadAnalysis(db: Db, session: string): Promise<Analysis> {
   });
   const stocks = group(false);
   const fiis = group(true);
+  const others = (screen.others ?? []).map((x) => toRow(x, null, targets, positions));
   const rows = new Map(
-    [...stocks.hits, ...stocks.held, ...fiis.hits, ...fiis.held].map((r) => [r.ticker, r]),
+    [...stocks.hits, ...stocks.held, ...fiis.hits, ...fiis.held, ...others].map((r) => [
+      r.ticker,
+      r,
+    ]),
   );
-  return { screen, rows, stocks, fiis };
+  return { screen, rows, stocks, fiis, others };
 }
