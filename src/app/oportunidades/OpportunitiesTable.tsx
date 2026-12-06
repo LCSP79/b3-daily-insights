@@ -9,6 +9,7 @@ import type { Benchmarks } from "@/core/dip";
 import {
   buildColumns,
   QUALITY_RULES,
+  redMultiples,
   rulePasses,
   type Column,
   type OpportunityRow,
@@ -211,6 +212,8 @@ export function OpportunitiesTable({
   const [minPaid, setMinPaid] = useState(0);
   // Minimum health rules passed (of 5).
   const [minHealth, setMinHealth] = useState(0);
+  // Leave out rows with a red dot in any multiple (worse than sector and market).
+  const [noRedMultiples, setNoRedMultiples] = useState(false);
   // Which rows: everything, only the buy list, or only what the owner holds.
   const [show, setShow] = useState<"all" | "held" | "notHeld">("all");
   const fallback = JSON.stringify({ hidden: defaultHidden, order: [] });
@@ -319,8 +322,9 @@ export function OpportunitiesTable({
       (kinds.length === 0 || kinds.includes(r.kind)) &&
       (!underBazin || (r.bazinCeiling !== null && r.close > 0 && r.bazinCeiling > r.close)) &&
       (minPaid === 0 || (r.regularity?.of === 5 && r.regularity.count >= minPaid)) &&
-      (minHealth === 0 || (r.health !== null && r.health.passed >= minHealth)),
-    [kinds, underBazin, minPaid, minHealth],
+      (minHealth === 0 || (r.health !== null && r.health.passed >= minHealth)) &&
+      (!noRedMultiples || redMultiples(r, benchmarks) === 0),
+    [kinds, underBazin, minPaid, minHealth, noRedMultiples, benchmarks],
   );
   const hits = useMemo(
     () =>
@@ -409,6 +413,16 @@ export function OpportunitiesTable({
                 </option>
               ))}
             </select>
+          </label>
+        ) : null}
+        {benchmarks ? (
+          <label className="check quick-filter">
+            <input
+              type="checkbox"
+              checked={noRedMultiples}
+              onChange={(e) => setNoRedMultiples(e.target.checked)}
+            />{" "}
+            Sem bolinha vermelha nos múltiplos
           </label>
         ) : null}
         {hasHealth ? (

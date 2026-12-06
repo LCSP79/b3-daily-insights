@@ -43,3 +43,43 @@ describe("quality in the fall (backtest profile)", () => {
     ]);
   });
 });
+
+describe("red dots in the multiples", () => {
+  it("counts multiples worse than both the sector and the market", async () => {
+    const { redMultiples } = await import("@/app/oportunidades/columns");
+    const bench = {
+      minPeers: 4,
+      market: {
+        pl: 9,
+        pvp: 1.2,
+        evEbitda: 5,
+        evEbit: 8,
+        netDebtEbitda: 1.5,
+        roe: 0.11,
+        netMargin: 0.1,
+      },
+      bySector: {
+        X: {
+          pl: 10,
+          pvp: 1.5,
+          evEbitda: 6,
+          evEbit: 9,
+          netDebtEbitda: 2,
+          roe: 0.12,
+          netMargin: 0.1,
+        },
+      },
+    };
+    const r = {
+      ...base,
+      sector: "X",
+      pl: 12,
+      pvp: 1.3,
+      evEbitda: 4,
+      evEbit: -3,
+    } as unknown as OpportunityRow;
+    // P/L above both (red), P/VP between (amber), EV/EBITDA below both (green), EV/EBIT negative (red).
+    expect(redMultiples(r, bench as never)).toBe(2);
+    expect(redMultiples(r, undefined)).toBe(0);
+  });
+});
