@@ -27,6 +27,9 @@ export function toRow(
     close: m.close,
     rank,
     score: x.score,
+    marketCap: m.fund?.marketCap ?? null,
+    beta2y: m.beta2y ?? null,
+    rsi14: m.rsi14 ?? null,
     held: x.held,
     drawdown52w: m.drawdown52w,
     vsBenchmark:

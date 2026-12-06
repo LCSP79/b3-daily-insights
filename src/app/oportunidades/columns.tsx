@@ -66,6 +66,12 @@ export interface OpportunityRow {
   rules?: { id?: string; label: string; ok: boolean | null; why?: string }[];
   /** Ranking score (higher first): the order of the buy list. */
   score?: number;
+  /** Price × every share of the company (stocks, CVM share count). */
+  marketCap?: number | null;
+  /** Beta against BOVA11, daily returns of the last two years. */
+  beta2y?: number | null;
+  /** Wilder's RSI, 14 sessions. */
+  rsi14?: number | null;
   /** Each health rule: passed, failed or without data. */
   healthRules: { label: string; ok: boolean | null }[];
   /** Health rules passed of those with data; null without statements. */
@@ -205,6 +211,32 @@ const BASE_COLUMNS: Column[] = [
     desc: true,
     value: (r) => r.avgVolume20d,
     render: (r) => (r.avgVolume20d === null ? "—" : volume(r.avgVolume20d)),
+  },
+  {
+    key: "marketCap",
+    label: "Valor de mercado",
+    title: "Preço × todas as ações da empresa (quantidade dos balanços da CVM)",
+    numeric: true,
+    desc: true,
+    value: (r) => r.marketCap ?? null,
+    render: (r) => (r.marketCap ? volume(r.marketCap) : "—"),
+  },
+  {
+    key: "beta2y",
+    label: "Beta 2a",
+    title:
+      "Quanto a ação costuma oscilar quando o Ibovespa (BOVA11) se move, pelos retornos diários dos últimos 2 anos",
+    numeric: true,
+    value: (r) => r.beta2y ?? null,
+    render: (r) => (r.beta2y === null || r.beta2y === undefined ? "—" : x2(r.beta2y)),
+  },
+  {
+    key: "rsi14",
+    label: "IFR 14d",
+    title: "Índice de força relativa de Wilder, 14 pregões (0 a 100)",
+    numeric: true,
+    value: (r) => r.rsi14 ?? null,
+    render: (r) => (r.rsi14 === null || r.rsi14 === undefined ? "—" : x1(r.rsi14)),
   },
   {
     key: "return1d",
@@ -407,6 +439,12 @@ const MEANING: Record<string, string> = {
   netDebtEbitda: `Mais baixo = menos endividada; negativo = tem mais caixa que dívida. A lista aceita até 2,5. ${PEERS}`,
   netMargin: `Mais alta = fica mais lucro de cada real vendido. A lista não aceita queda de mais de 1/3 sobre a média de 3 anos. ${PEERS}`,
   why: "Regras em que o ativo não passou, com o número de cada uma.",
+  marketCap:
+    "Maior = empresa maior, em geral mais estável e mais acompanhada por analistas. Carteiras como a da Investing ficam acima de uns R$ 5 bi.",
+  beta2y:
+    "1 = oscila como o Ibovespa. Abaixo de 1 = mais defensiva (cai menos nas quedas do mercado, sobe menos nas altas); acima de 1 = mais arriscada. Perto de 0 = anda por conta própria.",
+  rsi14:
+    "Acima de 70 = subiu rápido demais (sobrecomprada); abaixo de 30 = caiu rápido demais (sobrevendida). Entre 30 e 70 = movimento normal.",
 };
 const RETURN_MEANING =
   "Retorno total (preço + proventos). Positivo = subiu; negativo = caiu. Compare com a queda da máxima para ver se já está se recuperando.";
@@ -575,6 +613,8 @@ export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
         "drawdown52w",
         "vsBenchmark",
         "newLowLast5",
+        "rsi14",
+        "beta2y",
         "return1d",
         "return1w",
         "return1m",
@@ -588,7 +628,7 @@ export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
     ["Dividendos", ["dividendYield12m", "dyAvg5", "regularity", ...years.map((c) => c.key)]],
     ["Múltiplos", ["pl", "plAvg5", "pvp", "evEbitda", "evEbit", "magic"]],
     ["Saúde", ["health", "roe", "netMargin", "netDebtEbitda"]],
-    ["Liquidez", ["avgVolume20d"]],
+    ["Liquidez", ["avgVolume20d", "marketCap"]],
     ["Resultado", ["why"]],
   ];
   const out: Column[] = [];
