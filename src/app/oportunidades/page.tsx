@@ -9,7 +9,7 @@ import { latestQuoteDate } from "@/server/store";
 import { loadAnalysis } from "@/server/opportunity-rows";
 import { Nav } from "@/components/Nav";
 import { OpportunitiesTable } from "./OpportunitiesTable";
-import { fiiHidden } from "./columns";
+import { fiiHidden, QUALITY_RULES } from "./columns";
 import { WhyNot } from "./WhyNot";
 
 export const maxDuration = 60;
@@ -51,19 +51,27 @@ async function Oportunidades() {
 
       <section className="card">
         <h2>
-          Boas oportunidades de compra — ações<small>comprar na queda, empresas saudáveis</small>
+          Oportunidades — ações<small>todas as ações analisadas, com filtros</small>
         </h2>
         <p className="muted">
-          Fechamento de {formatDate(last)}. {stocks.hits.length} ações e units passaram em todas as
-          regras, de {stocks.examined} com liquidez suficiente. Clique no título de uma coluna para
-          ordenar. DY por ano: proventos com data-com no ano ÷ fechamento do fim do ano, pelo
-          histórico da B3 (carregue em Administração → Histórico de proventos).
+          Fechamento de {formatDate(last)}. {stocks.hits.length} ações e units passam nas regras de
+          &quot;Comprar na queda&quot; (o padrão), de {stocks.examined} com liquidez suficiente.
+          Troque as regras no Filtro de oportunidades (há atalhos para &quot;Qualidade na
+          queda&quot; e &quot;Sem regras&quot;, que mostra todas) e filtre por Na carteira ou Fora
+          da carteira. Clique no título de uma coluna para ordenar. DY por ano: proventos com
+          data-com no ano ÷ fechamento do fim do ano, pelo histórico da B3 (carregue em
+          Administração → Histórico de proventos).
         </p>
         <OpportunitiesTable
           hits={stocks.hits}
           held={stocks.held}
           others={others.filter((r) => r.kind !== "fii")}
-          rules={stockRules.map((r) => ({ id: r.id, label: r.label }))}
+          rules={[
+            ...QUALITY_RULES,
+            ...stockRules
+              .filter((r) => !QUALITY_RULES.some((q) => q.id === r.id))
+              .map((r) => ({ id: r.id, label: r.label })),
+          ]}
           dyYears={s.dyYears}
           benchmarks={s.benchmarks}
           storageKey="oportunidades:acoes:colunas-ocultas"
@@ -72,7 +80,7 @@ async function Oportunidades() {
 
       <section className="card">
         <h2>
-          Boas oportunidades de compra — FIIs<small>comprar na queda, rendimento regular</small>
+          Oportunidades — FIIs<small>todos os FIIs analisados, com filtros</small>
         </h2>
         <p className="muted">
           {fiis.hits.length} FIIs passaram em todas as regras, de {fiis.examined} com liquidez

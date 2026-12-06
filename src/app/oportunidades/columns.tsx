@@ -132,26 +132,74 @@ export const QUALITY_DIP = {
   maxWorseThanIndex: -0.1,
 } as const;
 
+/** Each "Qualidade na queda" criterion: null when it passes, else why not. */
+const QUALITY_CHECKS: Record<string, (r: OpportunityRow) => string | null> = {
+  "q-big": (r) => {
+    const q = QUALITY_DIP;
+    if (r.marketCap !== null && r.marketCap !== undefined)
+      return r.marketCap < q.minMarketCap ? `valor de mercado ${volume(r.marketCap)}` : null;
+    return r.avgVolume20d === null || r.avgVolume20d < q.minVolumeNoCap
+      ? "sem valor de mercado"
+      : null;
+  },
+  "proventos-4of5": (r) => {
+    const paid = r.regularity && r.regularity.of === 5 ? r.regularity.count : null;
+    if (paid === null) return "sem histórico de proventos";
+    return paid < QUALITY_DIP.minPaidYears ? `proventos em ${paid} de 5 anos` : null;
+  },
+  "q-beta": (r) =>
+    r.beta2y === null || r.beta2y === undefined
+      ? "sem beta"
+      : r.beta2y > QUALITY_DIP.maxBeta
+        ? `beta ${x2(r.beta2y)}`
+        : null,
+  "q-with-market": (r) => {
+    if (r.drawdown52w === null) return "sem queda calculada";
+    if (r.drawdown52w > QUALITY_DIP.minFall)
+      return `caiu só ${formatPct(-r.drawdown52w)} da máxima`;
+    if (r.vsBenchmark !== null && r.vsBenchmark < QUALITY_DIP.maxWorseThanIndex)
+      return `caiu ${pp(-r.vsBenchmark).replace("+", "")} a mais que o Ibovespa`;
+    return null;
+  },
+};
+
+/** The "Qualidade na queda" criteria as filter rules (stocks), first in the menu. */
+export const QUALITY_RULES: { id: string; label: string }[] = [
+  { id: "q-big", label: "Empresa grande: valor de mercado de R$ 10 bi ou mais" },
+  { id: "proventos-4of5", label: "Pagou proventos em pelo menos 4 dos últimos 5 anos" },
+  { id: "q-beta", label: "Beta de até 1 (oscila no máximo como o Ibovespa)" },
+  {
+    id: "q-with-market",
+    label: "Caiu junto com o mercado: 10% ou mais da máxima, no máximo 10 p.p. pior que o Ibovespa",
+  },
+];
+
+/**
+ * Whether a row passes one rule of the filter menu: the "Qualidade na queda"
+ * criteria are worked out here; the buy rules come from the screen
+ * (null = no data, which does not pass). Rules of another asset type pass.
+ */
+export function rulePasses(r: OpportunityRow, id: string): boolean {
+  const check = QUALITY_CHECKS[id];
+  if (check && (id !== "proventos-4of5" || r.kind !== "fii")) {
+    if (id === "proventos-4of5") {
+      const x = r.rules?.find((y) => y.id === id);
+      if (x) return x.ok === true;
+    }
+    return check(r) === null;
+  }
+  const x = r.rules?.find((y) => y.id === id);
+  return x ? x.ok === true : true;
+}
+
 export function qualityDip(
   r: OpportunityRow,
 ): { ok: boolean; met: number; misses: string[] } | null {
   if (r.kind === "fii") return null;
-  const q = QUALITY_DIP;
-  const misses: string[] = [];
-  if (r.marketCap !== null && r.marketCap !== undefined) {
-    if (r.marketCap < q.minMarketCap) misses.push(`valor de mercado ${volume(r.marketCap)}`);
-  } else if (r.avgVolume20d === null || r.avgVolume20d < q.minVolumeNoCap)
-    misses.push("sem valor de mercado");
-  const paid = r.regularity && r.regularity.of === 5 ? r.regularity.count : null;
-  if (paid === null) misses.push("sem histórico de proventos");
-  else if (paid < q.minPaidYears) misses.push(`proventos em ${paid} de 5 anos`);
-  if (r.beta2y === null || r.beta2y === undefined) misses.push("sem beta");
-  else if (r.beta2y > q.maxBeta) misses.push(`beta ${x2(r.beta2y)}`);
-  if (r.drawdown52w === null) misses.push("sem queda calculada");
-  else if (r.drawdown52w > q.minFall) misses.push(`caiu só ${formatPct(-r.drawdown52w)} da máxima`);
-  if (r.vsBenchmark !== null && r.vsBenchmark < q.maxWorseThanIndex)
-    misses.push(`caiu ${pp(-r.vsBenchmark).replace("+", "")} a mais que o Ibovespa`);
-  return { ok: misses.length === 0, met: 5 - Math.min(5, misses.length), misses };
+  const misses = Object.values(QUALITY_CHECKS)
+    .map((f) => f(r))
+    .filter((m): m is string => m !== null);
+  return { ok: misses.length === 0, met: 4 - Math.min(4, misses.length), misses };
 }
 
 const BASE_COLUMNS: Column[] = [

@@ -15,7 +15,7 @@ const row = (over: Partial<OpportunityRow>) => ({ ...base, ...over }) as Opportu
 
 describe("quality in the fall (backtest profile)", () => {
   it("flags a large dividend payer with low beta that fell with the market", () => {
-    expect(qualityDip(base)).toEqual({ ok: true, met: 5, misses: [] });
+    expect(qualityDip(base)).toEqual({ ok: true, met: 4, misses: [] });
   });
 
   it("names each missing criterion", () => {

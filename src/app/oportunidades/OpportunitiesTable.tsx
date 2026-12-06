@@ -6,7 +6,13 @@ import { AssetCard } from "@/components/AssetCard";
 import { classLabel, formatBRL, formatSignedBRL, formatSignedPct } from "@/core/format";
 import { issuerCode } from "@/core/corporate-events";
 import type { Benchmarks } from "@/core/dip";
-import { buildColumns, type Column, type OpportunityRow } from "./columns";
+import {
+  buildColumns,
+  QUALITY_RULES,
+  rulePasses,
+  type Column,
+  type OpportunityRow,
+} from "./columns";
 
 export type { OpportunityRow } from "./columns";
 
@@ -136,9 +142,8 @@ const FIXED_RULES = new Set(["liquidity-stock", "liquidity-fii"]);
  * The buy list again with only the rules still switched on: every asset
  * analysed today that passes them, ordered by the same score.
  */
-function customList(pool: OpportunityRow[], off: string[]) {
-  const passes = (r: OpportunityRow) =>
-    (r.rules ?? []).every((x) => (x.id !== undefined && off.includes(x.id)) || x.ok === true);
+function customList(pool: OpportunityRow[], on: string[]) {
+  const passes = (r: OpportunityRow) => on.every((id) => rulePasses(r, id));
   const hits = pool
     .filter(passes)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
@@ -195,7 +200,7 @@ export function OpportunitiesTable({
   );
   const [kinds, setKinds] = useState<string[]>([]);
   // Which rows: everything, only the buy list, or only what the owner holds.
-  const [show, setShow] = useState<"all" | "list" | "held">("all");
+  const [show, setShow] = useState<"all" | "held" | "notHeld">("all");
   const fallback = JSON.stringify({ hidden: defaultHidden, order: [] });
   const raw = useSyncExternalStore(
     subscribeHidden,
@@ -203,24 +208,45 @@ export function OpportunitiesTable({
     () => fallback,
   );
   const layout = parseLayout(raw);
-  const offKey = `${storageKey}:regras-desligadas`;
-  const offRaw = useSyncExternalStore(
+  // Rules switched on (remembered in this browser). The default is the buy
+  // rules the owner approved; the "Qualidade na queda" criteria start off.
+  const onKey = `${storageKey}:regras-ligadas`;
+  const defaultOn = useMemo(
+    () => rules.filter((r) => !r.id.startsWith("q-") && !FIXED_RULES.has(r.id)).map((r) => r.id),
+    [rules],
+  );
+  const qualityOn = useMemo(
+    () => QUALITY_RULES.map((r) => r.id).filter((id) => rules.some((r) => r.id === id)),
+    [rules],
+  );
+  const onRaw = useSyncExternalStore(
     subscribeHidden,
-    () => (hasSaved(offKey) ? readHidden(offKey) : "[]"),
-    () => "[]",
+    () => (hasSaved(onKey) ? readHidden(onKey) : ""),
+    () => "",
   );
   const {
-    off,
+    on,
     hits: allHits,
     held: allHeld,
   } = useMemo(() => {
-    const ids = parseOff(offRaw).filter(
-      (id) => rules.some((r) => r.id === id) && !FIXED_RULES.has(id),
-    );
-    return ids.length === 0
-      ? { off: ids, hits: listHits, held: listHeld }
-      : { off: ids, ...customList([...listHits, ...listHeld, ...others], ids) };
-  }, [offRaw, rules, listHits, listHeld, others]);
+    const ids =
+      onRaw === ""
+        ? defaultOn
+        : parseOff(onRaw).filter((id) => rules.some((r) => r.id === id) && !FIXED_RULES.has(id));
+    const same = ids.length === defaultOn.length && ids.every((id) => defaultOn.includes(id));
+    return same || holdings
+      ? { on: ids, hits: listHits, held: listHeld }
+      : { on: ids, ...customList([...listHits, ...listHeld, ...others], ids) };
+  }, [onRaw, rules, defaultOn, listHits, listHeld, others, holdings]);
+  const isDefault = on.length === defaultOn.length && on.every((id) => defaultOn.includes(id));
+  const isQuality = on.length === qualityOn.length && on.every((id) => qualityOn.includes(id));
+  const preset = isDefault
+    ? "Comprar na queda"
+    : isQuality && qualityOn.length
+      ? "Qualidade na queda"
+      : on.length === 0
+        ? "Sem regras"
+        : "Personalizado";
   const hiddenRaw = useSyncExternalStore(
     subscribeHidden,
     () => (hasSaved(HIDDEN_COMPANIES_KEY) ? readHidden(HIDDEN_COMPANIES_KEY) : "[]"),
@@ -235,7 +261,7 @@ export function OpportunitiesTable({
       hiddenCompanies.filter((c) => c !== code),
     );
   const toggleRule = (id: string) =>
-    writeOff(offKey, off.includes(id) ? off.filter((k) => k !== id) : [...off, id]);
+    writeOff(onKey, on.includes(id) ? on.filter((k) => k !== id) : [...on, id]);
   const hidden = layout.hidden;
   const ordered = arrange(COLUMNS, layout.order);
   const saveHidden = (next: string[]) => writeLayout(storageKey, { ...layout, hidden: next });
@@ -281,13 +307,13 @@ export function OpportunitiesTable({
       listed.filter(
         (r) =>
           (kinds.length === 0 || kinds.includes(r.kind)) &&
-          (show !== "held" || r.held || Boolean(r.position)),
+          (show === "all" || (show === "held") === (r.held || Boolean(r.position))),
       ),
     [listed, kinds, show],
   );
   const held = useMemo(
     () =>
-      show === "list" ? [] : heldAll.filter((r) => kinds.length === 0 || kinds.includes(r.kind)),
+      show === "notHeld" ? [] : heldAll.filter((r) => kinds.length === 0 || kinds.includes(r.kind)),
     [heldAll, kinds, show],
   );
 
@@ -308,13 +334,13 @@ export function OpportunitiesTable({
   return (
     <>
       <div className="filters">
-        {!holdings && (allHeld.length || allHits.some((r) => r.held || r.position)) ? (
-          <div className="toggle" role="group" aria-label="Mostrar">
+        {!holdings ? (
+          <div className="toggle" role="group" aria-label="Carteira">
             {(
               [
-                ["all", "Tudo"],
-                ["list", "Lista de compra"],
+                ["all", "Todas"],
                 ["held", "Na carteira"],
+                ["notHeld", "Fora da carteira"],
               ] as const
             ).map(([k, label]) => (
               <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k)}>
@@ -344,20 +370,48 @@ export function OpportunitiesTable({
         ) : null}
         {rules.length && !holdings ? (
           <details className="col-chooser">
-            <summary>
-              Regras{off.length ? ` (${off.length} desligada${off.length > 1 ? "s" : ""})` : ""}
-            </summary>
+            <summary>Filtro de oportunidades: {preset}</summary>
             <div className="col-chooser-panel">
+              <div
+                className="toggle"
+                role="group"
+                aria-label="Atalhos"
+                style={{ marginBottom: "0.5rem" }}
+              >
+                <button
+                  type="button"
+                  aria-pressed={isDefault}
+                  onClick={() => writeOff(onKey, defaultOn)}
+                >
+                  Comprar na queda
+                </button>
+                {qualityOn.length ? (
+                  <button
+                    type="button"
+                    aria-pressed={isQuality}
+                    onClick={() => writeOff(onKey, qualityOn)}
+                  >
+                    Qualidade na queda
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  aria-pressed={on.length === 0}
+                  onClick={() => writeOff(onKey, [])}
+                >
+                  Sem regras
+                </button>
+              </div>
               <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.75rem" }}>
-                Desmarque uma regra para ver quem entra na lista sem ela. Vale só nesta tela e neste
-                navegador; o e-mail e o Painel seguem as regras completas.
+                A tabela mostra as ações que passam em todas as regras marcadas. Vale só nesta tela
+                e neste navegador; o e-mail e o Painel seguem &quot;Comprar na queda&quot;.
               </p>
               {rules.map((r) => (
                 <div key={r.id} className="col-row">
                   <label className="check">
                     <input
                       type="checkbox"
-                      checked={!off.includes(r.id)}
+                      checked={FIXED_RULES.has(r.id) || on.includes(r.id)}
                       disabled={FIXED_RULES.has(r.id)}
                       onChange={() => toggleRule(r.id)}
                     />{" "}
@@ -366,11 +420,6 @@ export function OpportunitiesTable({
                   </label>
                 </div>
               ))}
-              {off.length ? (
-                <button type="button" className="link-button" onClick={() => writeOff(offKey, [])}>
-                  Ligar todas as regras
-                </button>
-              ) : null}
             </div>
           </details>
         ) : null}
@@ -473,15 +522,14 @@ export function OpportunitiesTable({
           ) : null}
         </p>
       ) : null}
-      {off.length ? (
+      {!holdings && !isDefault ? (
         <p className="custom-rules">
-          Lista personalizada: {allHits.length} passam sem{" "}
-          {off.length === 1 ? "a regra" : `${off.length} regras`} desligada
-          {off.length > 1 ? "s" : ""} (
-          {off.map((id) => rules.find((r) => r.id === id)?.label.replace(/^FIIs: /, "")).join("; ")}
-          ).{" "}
-          <button type="button" className="link-button" onClick={() => writeOff(offKey, [])}>
-            Voltar às regras completas
+          Filtro {preset === "Personalizado" ? "personalizado" : `"${preset}"`}: {allHits.length}{" "}
+          {allHits.length === 1 ? "ação passa" : "ações passam"}
+          {on.length ? ` em ${on.length} ${on.length === 1 ? "regra" : "regras"}` : " (sem regras)"}
+          .{" "}
+          <button type="button" className="link-button" onClick={() => writeOff(onKey, defaultOn)}>
+            Voltar a &quot;Comprar na queda&quot;
           </button>
         </p>
       ) : null}
@@ -565,7 +613,7 @@ export function OpportunitiesTable({
               <tr className="sub">
                 <td colSpan={columns.length}>
                   <span className="sticky-label">
-                    Já na sua carteira, fora da lista ({bottom.length})
+                    Na sua carteira, fora do filtro ({bottom.length})
                   </span>
                 </td>
               </tr>
@@ -626,7 +674,7 @@ export function OpportunitiesTable({
           </div>
         ))}
         {bottom.length ? (
-          <h3 className="opp-section">Já na sua carteira, fora da lista ({bottom.length})</h3>
+          <h3 className="opp-section">Na sua carteira, fora do filtro ({bottom.length})</h3>
         ) : null}
         {bottom.map((r) => (
           <AssetCard key={r.ticker} r={r} columns={columns} />
