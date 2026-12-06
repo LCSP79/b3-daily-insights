@@ -116,7 +116,11 @@ export async function buildClassReturns(
 
   const flowOf = (t: Transaction): number | null => {
     const gross = t.quantity * t.unitPrice;
-    if (t.type === "buy" || t.type === "opening_balance") return gross + t.fees;
+    if (t.type === "buy") return gross + t.fees;
+    // An opening balance is something already owned, typed at its old cost:
+    // it enters at that day's price, so the result counts from then on.
+    if (t.type === "opening_balance")
+      return t.quantity * (closeAt(t.ticker, t.tradeDate) ?? t.unitPrice);
     if (t.type === "sell") return -(gross - t.fees);
     return null;
   };

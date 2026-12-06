@@ -354,18 +354,10 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     // Result by class: today's market part matches the positions table, renda
     // fixa matches its own table, and the accounts add up to the whole.
     const market = d.periods.classes.filter((c) => c.key !== "fixed_income");
-    expect(
-      market.reduce((s, c) => s + c.day.gain, 0),
-      JSON.stringify({
-        mine: market.map((c) => [
-          c.key,
-          Math.round(c.day.gain),
-          Math.round(c.day.base),
-          Math.round(c.value),
-        ]),
-        pos: d.holdings.rows.map((r) => [r.ticker, r.dayChangeValue, Math.round(r.marketValue)]),
-      }),
-    ).toBeCloseTo(d.holdings.total.dayChangeValue!, 2);
+    expect(market.reduce((s, c) => s + c.day.gain, 0)).toBeCloseTo(
+      d.holdings.total.dayChangeValue!,
+      2,
+    );
     expect(market.reduce((s, c) => s + c.value, 0)).toBeCloseTo(d.holdings.total.marketValue, 2);
     const rf = d.periods.classes.find((c) => c.key === "fixed_income")!;
     expect(rf.value).toBeCloseTo(d.fixedIncomeTotal, 2);
