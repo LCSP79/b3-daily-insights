@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { MobileSort } from "@/components/MobileSort";
 import { AssetCard } from "@/components/AssetCard";
 import { classLabel } from "@/core/format";
+import { issuerCode } from "@/core/corporate-events";
 import type { Benchmarks } from "@/core/dip";
 import { buildColumns, type Column, type OpportunityRow } from "./columns";
 
@@ -123,6 +124,9 @@ function writeOff(key: string, off: string[]) {
   window.dispatchEvent(new Event(HIDDEN_EVENT));
 }
 
+/** Companies the owner hid from the buy lists (both tables, this browser). */
+const HIDDEN_COMPANIES_KEY = "oportunidades:empresas-ocultas";
+
 /** Liquidity is applied before the analysis: switching it off would add nothing. */
 const NO_ROWS: OpportunityRow[] = [];
 const NO_RULES: { id: string; label: string }[] = [];
@@ -205,6 +209,19 @@ export function OpportunitiesTable({
       ? { off: ids, hits: listHits, held: listHeld }
       : { off: ids, ...customList([...listHits, ...listHeld, ...others], ids) };
   }, [offRaw, rules, listHits, listHeld, others]);
+  const hiddenRaw = useSyncExternalStore(
+    subscribeHidden,
+    () => (hasSaved(HIDDEN_COMPANIES_KEY) ? readHidden(HIDDEN_COMPANIES_KEY) : "[]"),
+    () => "[]",
+  );
+  const hiddenCompanies = useMemo(() => parseOff(hiddenRaw), [hiddenRaw]);
+  const hideCompany = (ticker: string) =>
+    writeOff(HIDDEN_COMPANIES_KEY, [...new Set([...hiddenCompanies, issuerCode(ticker)])]);
+  const showCompany = (code: string) =>
+    writeOff(
+      HIDDEN_COMPANIES_KEY,
+      hiddenCompanies.filter((c) => c !== code),
+    );
   const toggleRule = (id: string) =>
     writeOff(offKey, off.includes(id) ? off.filter((k) => k !== id) : [...off, id]);
   const hidden = layout.hidden;
@@ -232,19 +249,33 @@ export function OpportunitiesTable({
   const available = [...new Set([...allHits, ...allHeld].map((r) => r.kind))].sort(
     (a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b),
   );
+  // Hidden companies leave the buy list (the rest move up); one the owner
+  // holds goes to the holdings part instead of disappearing.
+  const { listed, heldAll, hiddenHere } = useMemo(() => {
+    const out = (r: OpportunityRow) => hiddenCompanies.includes(issuerCode(r.ticker));
+    const gone = allHits.filter(out);
+    return {
+      listed: allHits.filter((r) => !out(r)).map((r, i) => ({ ...r, rank: i + 1 })),
+      heldAll: [
+        ...allHeld,
+        ...gone.filter((r) => r.held || Boolean(r.position)).map((r) => ({ ...r, rank: null })),
+      ],
+      hiddenHere: gone,
+    };
+  }, [allHits, allHeld, hiddenCompanies]);
   const hits = useMemo(
     () =>
-      allHits.filter(
+      listed.filter(
         (r) =>
           (kinds.length === 0 || kinds.includes(r.kind)) &&
           (show !== "held" || r.held || Boolean(r.position)),
       ),
-    [allHits, kinds, show],
+    [listed, kinds, show],
   );
   const held = useMemo(
     () =>
-      show === "list" ? [] : allHeld.filter((r) => kinds.length === 0 || kinds.includes(r.kind)),
-    [allHeld, kinds, show],
+      show === "list" ? [] : heldAll.filter((r) => kinds.length === 0 || kinds.includes(r.kind)),
+    [heldAll, kinds, show],
   );
 
   const col = COLUMNS.find((c) => c.key === sort.key) ?? null;
@@ -391,6 +422,44 @@ export function OpportunitiesTable({
           </div>
         </details>
       </div>
+      {hiddenHere.length ? (
+        <p className="custom-rules">
+          {hiddenHere.length === 1 ? "1 ativo oculto" : `${hiddenHere.length} ativos ocultos`} da
+          lista:{" "}
+          {hiddenHere.map((r, i) => (
+            <span key={r.ticker}>
+              {i ? ", " : ""}
+              {r.ticker}{" "}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => showCompany(issuerCode(r.ticker))}
+              >
+                mostrar
+              </button>
+            </span>
+          ))}
+          {hiddenHere.length > 1 ? (
+            <>
+              {" · "}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() =>
+                  writeOff(
+                    HIDDEN_COMPANIES_KEY,
+                    hiddenCompanies.filter(
+                      (c) => !hiddenHere.some((r) => issuerCode(r.ticker) === c),
+                    ),
+                  )
+                }
+              >
+                mostrar todos
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {off.length ? (
         <p className="custom-rules">
           Lista personalizada: {allHits.length} passam sem{" "}
@@ -469,7 +538,7 @@ export function OpportunitiesTable({
               </tr>
             ) : null}
             {top.map((r) => (
-              <Row key={r.ticker} r={r} columns={columns} />
+              <Row key={r.ticker} r={r} columns={columns} onHide={() => hideCompany(r.ticker)} />
             ))}
             {bottom.length ? (
               <tr className="sub">
@@ -511,7 +580,16 @@ export function OpportunitiesTable({
           </p>
         ) : null}
         {top.map((r) => (
-          <AssetCard key={r.ticker} r={r} columns={columns} />
+          <div key={r.ticker} className="hideable">
+            <AssetCard r={r} columns={columns} />
+            <button
+              type="button"
+              className="link-button hide-company"
+              onClick={() => hideCompany(r.ticker)}
+            >
+              Ocultar {r.ticker} da lista
+            </button>
+          </div>
         ))}
         {bottom.length ? (
           <h3 className="opp-section">Já na sua carteira, fora da lista ({bottom.length})</h3>
@@ -525,7 +603,16 @@ export function OpportunitiesTable({
 }
 
 /** Short-term returns shown as a strip of boxes in the card (the rest stay in the list). */
-function Row({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
+function Row({
+  r,
+  columns,
+  onHide,
+}: {
+  r: OpportunityRow;
+  columns: Column[];
+  /** Hide the company from the buy list (list rows only). */
+  onHide?: () => void;
+}) {
   return (
     <tr>
       {columns.map((c, i) => (
@@ -542,6 +629,17 @@ function Row({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
           data-label={c.label}
         >
           {c.render(r)}
+          {onHide && c.key === "ticker" ? (
+            <button
+              type="button"
+              className="hide-row"
+              title={`Ocultar ${r.ticker} da lista`}
+              aria-label={`Ocultar ${r.ticker} da lista`}
+              onClick={onHide}
+            >
+              ✕
+            </button>
+          ) : null}
         </td>
       ))}
     </tr>
