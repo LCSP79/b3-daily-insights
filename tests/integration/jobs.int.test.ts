@@ -369,7 +369,9 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       d.fixedIncome.reduce((s, f) => s + f.dayGain, 0),
       2,
     );
-    for (const k of ["day", "month", "year"] as const)
+    expect(d.periods.cdi.year!).toBeGreaterThan(d.periods.cdi.month!);
+    expect(d.periods.cdi.day!).toBeGreaterThan(0);
+    for (const k of ["day", "month", "year", "l12m"] as const)
       expect(xp.periods.total[k].gain + bn.periods.total[k].gain).toBeCloseTo(
         d.periods.total[k].gain,
         6,

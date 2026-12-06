@@ -997,12 +997,6 @@ table.sortable td.group-start {
   margin-top: 1rem;
 }
 
-.hero-periods {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-}
-
 .fine {
   font-size: 0.75rem;
   margin: 0.5rem 0 0;
@@ -1104,10 +1098,6 @@ table.period-returns td.n {
     gap: 0.5rem;
   }
 
-  .hero-periods {
-    font-size: 0.8125rem;
-  }
-
   table.period-returns th,
   table.period-returns td {
     padding: 0.4375rem 0.25rem;
@@ -1203,5 +1193,96 @@ button.fold:focus-visible {
 
   table.cards td > * {
     max-width: 100%;
+  }
+}
+
+/*
+ * Por classe: five result columns. The class column stays put; on a phone the
+ * first three results fill the screen and the year and 12 months are a swipe away.
+ */
+.pr-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+table.period-returns {
+  table-layout: fixed;
+  min-width: 36rem;
+}
+
+table.period-returns th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  width: 22%;
+}
+
+table.period-returns tr.total th:first-child {
+  background: color-mix(in srgb, var(--border) 30%, var(--surface));
+}
+
+table.period-returns .pr-value {
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  /* Class column + three results = the visible width (≈148% for five). */
+  table.period-returns {
+    min-width: 0;
+    width: 148%;
+  }
+
+  table.period-returns th:first-child {
+    width: 19%;
+    box-shadow: 1px 0 0 var(--border);
+  }
+}
+
+/* Hero: the portfolio's result by period next to the CDI over the same period. */
+table.hero-periods {
+  margin-top: 0.5rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+table.hero-periods th,
+table.hero-periods td {
+  padding: 0.1875rem 1rem 0.1875rem 0;
+  text-align: right;
+  white-space: nowrap;
+  border: 0;
+}
+
+table.hero-periods th[scope="row"] {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+table.hero-periods thead th {
+  font-size: 0.6875rem;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+table.hero-periods td:last-child {
+  color: var(--muted);
+  padding-right: 0;
+}
+
+@media (max-width: 40rem) {
+  table.hero-periods {
+    width: 100%;
+    font-size: 0.8125rem;
+  }
+
+  table.hero-periods th,
+  table.hero-periods td {
+    padding-right: 0.5rem;
   }
 }
