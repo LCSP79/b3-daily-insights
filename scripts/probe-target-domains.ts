@@ -1,64 +1,30 @@
 /**
- * Spike: does restricting the news search to financial news sites find more
- * analysts' target prices? Compares, per stock: the app's current search,
- * the same query limited to news sites (topic news), and limited to them
- * with the general index. Tavily key from GitHub secrets, never printed.
+ * Spike: why do some big stocks (Bradesco) come back without target prices?
+ * Tries several phrasings and prints, for each result, the sentences that
+ * mention a target, and what the extractor read from them.
  */
-import { extractTargets, summarizeTargets, type TargetQuote } from "../src/core/targets";
+import { extractTargets } from "../src/core/targets";
 
-const DOMAINS = [
-  "br.investing.com",
-  "infomoney.com.br",
-  "moneytimes.com.br",
-  "valor.globo.com",
-  "einvestidor.estadao.com.br",
-  "br.advfn.com",
-  "seudinheiro.com",
-  "exame.com",
-  "forbes.com.br",
-  "suno.com.br",
-  "bloomberglinea.com.br",
-  "istoedinheiro.com.br",
-];
+type Doc = { text: string; url: string; date: string | null; title: string };
 
-const STOCKS: [string, string[], number][] = [
-  ["AXIA3", ["AXIA3", "Axia", "Eletrobras", "ELET3"], 48.13],
-  ["AZZA3", ["AZZA3", "Azzas"], 14.45],
-  ["B3SA3", ["B3SA3", "B3"], 15.56],
-  ["BBAS3", ["BBAS3", "Banco do Brasil"], 15.33],
-  ["BBDC4", ["BBDC4", "Bradesco"], 14.34],
-  ["ECOR3", ["ECOR3", "Ecorodovias"], 7.08],
-  ["LREN3", ["LREN3", "Renner", "Lojas Renner"], 8.95],
-  ["MRVE3", ["MRVE3", "MRV"], 5.45],
-  ["PGMN3", ["PGMN3", "Pague Menos"], 2.77],
-  ["PLPL3", ["PLPL3", "Plano & Plano", "Plano e Plano"], 4.43],
-  ["RADL3", ["RADL3", "Raia Drogasil", "RD Saúde", "Raia"], 16.53],
-  ["RENT3", ["RENT3", "Localiza"], 28.54],
-  ["TFCO4", ["TFCO4", "Track & Field", "Track&Field"], 9.5],
-  ["USIM3", ["USIM3", "USIM5", "Usiminas"], 4.7],
-  ["PETR4", ["PETR4", "Petrobras"], 41.78],
-  ["VALE3", ["VALE3", "Vale"], 58.4],
-  ["ITUB4", ["ITUB4", "Itaú Unibanco"], 40.81],
-  ["WEGE3", ["WEGE3", "WEG"], 49.59],
-  ["GRND3", ["GRND3", "Grendene"], 3.72],
-  ["ABEV3", ["ABEV3", "Ambev"], 16.24],
-  ["TAEE11", ["TAEE11", "Taesa"], 39.15],
-  ["MGLU3", ["MGLU3", "Magazine Luiza", "Magalu"], 9.92],
-];
-
-type Doc = { text: string; url: string; date: string | null; title?: string };
-
-async function tavily(body: Record<string, unknown>): Promise<Doc[]> {
+async function tavily(query: string, extra: Record<string, unknown> = {}): Promise<Doc[]> {
   const res = await fetch("https://api.tavily.com/search", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${process.env.TAVILY_API_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ max_results: 10, search_depth: "basic", time_range: "year", ...body }),
+    body: JSON.stringify({
+      query,
+      topic: "news",
+      time_range: "year",
+      max_results: 10,
+      search_depth: "basic",
+      ...extra,
+    }),
     signal: AbortSignal.timeout(30_000),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 160)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = (await res.json()) as {
     results?: { title?: string; url: string; content?: string; published_date?: string }[];
   };
@@ -73,62 +39,51 @@ async function tavily(body: Record<string, unknown>): Promise<Doc[]> {
   });
 }
 
-const host = (u: string) => {
-  try {
-    return new URL(u).hostname.replace(/^www\./, "");
-  } catch {
-    return u;
-  }
-};
+const CASES: [string, string[], number, string[]][] = [
+  [
+    "BBDC4",
+    ["BBDC4", "BBDC3", "Bradesco"],
+    14.34,
+    [
+      "BBDC4 Bradesco preço-alvo recomendação",
+      "Bradesco BBDC4 preço-alvo",
+      "preço-alvo Bradesco ações eleva reduz",
+      "Bradesco recomendação compra neutra preço-alvo banco",
+    ],
+  ],
+  [
+    "GRND3",
+    ["GRND3", "Grendene"],
+    3.72,
+    ["GRND3 Grendene preço-alvo recomendação", "Grendene preço-alvo"],
+  ],
+];
 
 async function main() {
-  if (!process.env.TAVILY_API_KEY) throw new Error("TAVILY_API_KEY missing");
-  const today = new Date().toISOString().slice(0, 10);
-  const variants: [string, (q: string) => Record<string, unknown>][] = [
-    ["atual", (q) => ({ query: q, topic: "news" })],
-    ["sites-news", (q) => ({ query: q, topic: "news", include_domains: DOMAINS })],
-    ["sites-geral", (q) => ({ query: q, topic: "general", include_domains: DOMAINS })],
-  ];
-  const table: Record<string, Record<string, Set<string>>> = {};
-  const all: Record<string, TargetQuote[]> = {};
-  for (const [ticker, names, price] of STOCKS) {
-    const q = `${ticker} ${names[1] ?? ""} preço-alvo recomendação`.trim();
-    table[ticker] = {};
-    all[ticker] = [];
-    for (const [name, body] of variants) {
-      let docs: Doc[] = [];
-      try {
-        docs = await tavily(body(q));
-      } catch (e) {
-        console.log(`${ticker} ${name}: ERROR ${e instanceof Error ? e.message : e}`);
-      }
-      const found = docs.flatMap((d) => extractTargets(d, names, price));
-      table[ticker]![name] = new Set(found.map((f) => f.house));
-      all[ticker]!.push(...found);
-      console.log(
-        `${ticker} ${name.padEnd(11)} ${docs.length} results · ${found.length} targets · sites: ${[...new Set(docs.map((d) => host(d.url)))].slice(0, 6).join(", ")}`,
-      );
-      for (const f of found)
+  for (const [ticker, names, price, queries] of CASES) {
+    for (const q of queries) {
+      for (const extra of [{}, { search_depth: "advanced" }]) {
+        const docs = await tavily(q, extra);
+        const found = docs.flatMap((d) => extractTargets(d, names, price));
         console.log(
-          `    ${f.house.padEnd(16)} R$ ${f.target.toFixed(2).padStart(7)} ${(f.recommendation ?? "-").padEnd(7)} ${f.date} ${host(f.url)}`,
+          `\n=== ${ticker} «${q}» ${JSON.stringify(extra)}: ${docs.length} results, ${found.length} targets`,
         );
-      await new Promise((ok) => setTimeout(ok, 250));
+        for (const f of found)
+          console.log(`  FOUND ${f.house} R$ ${f.target} ${f.recommendation ?? "-"} ${f.date}`);
+        for (const d of docs) {
+          const host = new URL(d.url).hostname.replace(/^www\./, "");
+          const hits = `${d.title}. ${d.text}`
+            .replace(/\s+/g, " ")
+            .split(/(?<=[.!?])\s+/)
+            .filter((s) => /alvo|target/i.test(s))
+            .map((s) => s.slice(0, 220));
+          console.log(`  - ${d.date ?? "sem data"} ${host} | ${d.title.slice(0, 90)}`);
+          for (const h of hits.slice(0, 3)) console.log(`      › ${h}`);
+        }
+        await new Promise((ok) => setTimeout(ok, 300));
+      }
     }
   }
-  console.log(
-    "\nSUMMARY ticker | atual | sites-news | sites-geral | union (latest per house, 6 months)",
-  );
-  const covered: Record<string, number> = { atual: 0, "sites-news": 0, "sites-geral": 0, union: 0 };
-  for (const [t] of STOCKS) {
-    const s = summarizeTargets(all[t]!, today);
-    const row = variants.map(([n]) => table[t]![n]!.size);
-    variants.forEach(([n], i) => (covered[n]! += row[i]! > 0 ? 1 : 0));
-    if (s) covered.union!++;
-    console.log(
-      `${t.padEnd(7)} ${row.map((x) => String(x).padStart(3)).join(" ")}   ${s ? `${s.houses.length} casas, mediana R$ ${s.median.toFixed(2)}: ${s.houses.map((h) => h.house).join(", ")}` : "-"}`,
-    );
-  }
-  console.log(`\nstocks with at least one house: ${JSON.stringify(covered)} of ${STOCKS.length}`);
 }
 
 main().catch((e) => {
