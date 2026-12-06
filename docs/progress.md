@@ -126,6 +126,7 @@ The Bazin ceiling now uses the average yearly proventos of the last 60 months up
 Checking the dividend yields against Status Invest found one real bug: for companies with two share classes, the app read only the first class from B3's list (B3 lists all ON rows before the PN ones), so BBDC4 used the ON amounts, about 10% lower. The app now reads the whole list. The other gaps were not errors: Grendene and PetroRecôncavo declared one dividend in several parcels that Status Invest shows only in part, and Cyrela's 2025 dividend is divided by the 18.96% bonus of January 2026.
 
 Oportunidades also lets you hide a company from the buy list: the ✕ next to the ticker (or "Ocultar … da lista" under a phone card). The rest of the list moves up, a line above the table lists what is hidden with a "mostrar" link, and a hidden stock you hold still shows in the holdings part. The choice is kept in that browser.
+
 ### Column tips that say what is good (06/12/2026)
 
 Hovering a column title in Oportunidades now shows, under the formula, what the number means: which side is good, the list's threshold when there is one, and how to read the sector and market medians with the green, amber and red dots.
