@@ -49,10 +49,14 @@ function toRow(x: DipRow, rank: number | null): OpportunityRow {
           ? null
           : { count: m.yearsWithProventos, of: 5 },
     avgVolume20d: m.avgVolume20d,
+    return1d: m.return1d ?? null,
+    return1w: m.return1w ?? null,
+    return1m: m.return1m ?? null,
     return3m: m.return3m,
     return6m: m.return6m,
     returnYtd: m.returnYtd,
     return12m: m.return12m,
+    return24m: m.return24m ?? null,
     dyByYear: x.dyByYear,
     avgCash5: x.avgCash5,
     bazinCeiling: x.bazinCeiling,
@@ -76,6 +80,13 @@ function toRow(x: DipRow, rank: number | null): OpportunityRow {
         }
       : null,
     why: [...x.failed, ...(x.missing.length ? ["sem dados para: " + x.missing.join("; ")] : [])],
+    sector: x.sector ?? null,
+    healthRules: m.fund
+      ? DIP_RULES.filter((r) => HEALTH_RULES.includes(r.id)).map((r) => ({
+          label: r.label,
+          ok: x.missingIds.includes(r.id) ? null : !x.failedIds.includes(r.id),
+        }))
+      : [],
   };
 }
 
@@ -114,6 +125,7 @@ async function Oportunidades() {
           hits={stocks.hits.map((x, i) => toRow(x, i + 1))}
           held={stocks.held.map((x) => toRow(x, null))}
           dyYears={s.dyYears}
+          benchmarks={s.benchmarks}
           storageKey="oportunidades:acoes:colunas-ocultas"
         />
       </section>

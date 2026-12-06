@@ -3,6 +3,7 @@ import { unzipSync } from "fflate";
 import {
   buildFiling,
   cnpjToCvm,
+  parseCvmCsv,
   sharesByCnpj,
   statementRows,
   type CvmRow,
@@ -172,16 +173,71 @@ export async function cvmPlan(
 }
 
 /** Load what the plan asks for, until the deadline. */
+/** CVM's register of listed companies: sector of activity (SETOR_ATIV) per CVM code. */
+export const CVM_CAD_URL = "https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv";
+
+/**
+ * CVM code → sector, from the register (latin1, ";"). A code can appear more
+ * than once (old registrations): an active one wins.
+ */
+export function sectorsFromCad(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const active = new Set<string>();
+  for (const r of parseCvmCsv(text)) {
+    const code = Number(r.CD_CVM);
+    const sector = (r.SETOR_ATIV ?? "").trim();
+    if (!Number.isFinite(code) || code <= 0 || !sector) continue;
+    const k = String(code);
+    const isActive = (r.SIT ?? "").trim().toUpperCase() === "ATIVO";
+    if (out[k] && active.has(k) && !isActive) continue;
+    out[k] = sector;
+    if (isActive) active.add(k);
+  }
+  return out;
+}
+
+export interface CvmSectors {
+  asOf: string;
+  byCvm: Record<string, string>;
+}
+
+/** Refresh the sector list once a month (it changes rarely). */
+export async function refreshCvmSectors(
+  db: Db,
+  today: string,
+  opts: { fetchImpl?: typeof fetch; force?: boolean } = {},
+): Promise<{ status: "fresh" | "loaded" | "error"; companies?: number; message?: string }> {
+  const cur = await getSetting<CvmSectors>(db, "cvm_sectors");
+  const monthAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 30 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  if (!opts.force && cur && cur.asOf > monthAgo) return { status: "fresh" };
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(CVM_CAD_URL, {
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) return { status: "error", message: `HTTP ${res.status}` };
+    const byCvm = sectorsFromCad(decode(new Uint8Array(await res.arrayBuffer())));
+    if (Object.keys(byCvm).length < 100)
+      return { status: "error", message: "cadastro da CVM veio vazio" };
+    await setSetting(db, "cvm_sectors", { asOf: today, byCvm } satisfies CvmSectors);
+    return { status: "loaded", companies: Object.keys(byCvm).length };
+  } catch (err) {
+    return { status: "error", message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function refreshCvm(
   db: Db,
   today: string,
   opts: { deadline?: number; fetchImpl?: typeof fetch } = {},
 ) {
+  const sectors = await refreshCvmSectors(db, today, opts);
   const plan = await cvmPlan(db, today);
   const done: CvmLoad[] = [];
   for (const p of plan) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     done.push(await loadCvmYear(db, p.kind, p.year, opts));
   }
-  return { done, remaining: plan.length - done.length };
+  return { done, remaining: plan.length - done.length, sectors };
 }

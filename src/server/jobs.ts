@@ -407,6 +407,9 @@ export async function buildHoldings(
   // Income received: units held at each data-com × value per unit (gross).
   // Those not paid yet (or paid after the cash figure's date) are receivable.
   const incomeReceived = new Map<string, number>();
+  /** Proventos with data-com in the last 12 months, per account|ticker. */
+  const income12m = new Map<string, number>();
+  const yearBack = addDays(sessionDate, -365);
   const receivables: Receivable[] = [];
   const cashAsOf = opts.cashAsOf ?? sessionDate;
   for (const p of positions) {
@@ -424,6 +427,10 @@ export async function buildHoldings(
       );
       const units = atDataCom?.quantity ?? 0;
       total += units * e.amount;
+      if (e.dataCom > yearBack) {
+        const k = `${p.account}|${p.ticker}`;
+        income12m.set(k, (income12m.get(k) ?? 0) + units * e.amount);
+      }
       const pending = e.paymentDate
         ? e.paymentDate > cashAsOf
         : e.dataCom > addDays(sessionDate, -400); // payment date not set yet
@@ -490,6 +497,7 @@ export async function buildHoldings(
     transactions,
     events,
     upcomingDistributions: upcomingDistributions as UpcomingDistribution[],
+    income12m,
     receivables: receivables.sort((a, b) =>
       (a.paymentDate ?? "9").localeCompare(b.paymentDate ?? "9"),
     ),
@@ -554,6 +562,10 @@ export async function screenCandidates(db: Db, sessionDate: string): Promise<Can
 }
 
 export interface Performance {
+  /** Since the previous session. */
+  return1d: number | null;
+  /** Since the last close of the previous month (month to date). */
+  returnMtd: number | null;
   return3m: number | null;
   return6m: number | null;
   returnYtd: number | null;
@@ -561,8 +573,8 @@ export interface Performance {
 }
 
 /**
- * Total return (prices adjusted for splits and proventos) over 3, 6 and 12
- * months and year to date, for a few tickers.
+ * Total return (prices adjusted for splits and proventos) today, month to
+ * date, over 3, 6 and 12 months and year to date, for a few tickers.
  */
 export async function performanceFor(
   db: Db,
@@ -581,6 +593,8 @@ export async function performanceFor(
     );
     const r = (from: string) => periodReturn(series, from, sessionDate);
     out.set(t, {
+      return1d: r(previousTradingDay(sessionDate)),
+      returnMtd: r(monthEndBefore(sessionDate)),
       return3m: r(addDays(sessionDate, -91)),
       return6m: r(addDays(sessionDate, -182)),
       returnYtd: r(yearEnd),
@@ -588,6 +602,13 @@ export async function performanceFor(
     });
   }
   return out;
+}
+
+/** Last day of the month before `date`'s month. */
+export function monthEndBefore(date: string) {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7));
+  return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
 }
 
 export interface SendResult {

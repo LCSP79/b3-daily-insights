@@ -1,12 +1,14 @@
 import type { Db } from "mongodb";
 import { adjustSeries, periodReturn, rangeOver } from "@/core/adjust";
-import { addDays, nextTradingDay, tradingDaysBetween } from "@/core/calendar";
+import { addDays, nextTradingDay, previousTradingDay, tradingDaysBetween } from "@/core/calendar";
 import { issuerCode, type CorporateEvent } from "@/core/corporate-events";
 import {
   evaluateDip,
   type DipFundamentals,
   historyYields,
   magicFormulaRanks,
+  benchmarks,
+  type Benchmarks,
   lastVsAverage,
   monthsWithCash,
   type DipKind,
@@ -17,12 +19,14 @@ import { computePositions, openPositions } from "@/core/positions";
 import { summarize, valuation } from "@/core/fundamentals";
 import type { ScreenResult } from "@/core/screen";
 import { eventsForTickers, toActions } from "./jobs";
+import type { CvmSectors } from "./cvm";
 import { fetchCashHistory, fetchCompany, shareClassOf } from "./b3-history";
 import {
   COLLECTIONS,
   fetchedIssuers,
   getBars,
   getCashHistories,
+  getSetting,
   loadFilings,
   CASH_HISTORY_VERSION,
   saveCashHistory,
@@ -152,6 +156,8 @@ export interface DipRow extends DipResult {
    */
   avgCash5: number | null;
   bazinCeiling: number | null;
+  /** Sector of activity in CVM's register; null when unknown. */
+  sector?: string | null;
   /** Position in Greenblatt's magic formula among the examined stocks (1 = best). */
   magicRank?: number | null;
   magicOf?: number;
@@ -168,6 +174,8 @@ export interface DipScreen {
   /** The five years of DipRow.dyByYear, oldest first, ending with this year. */
   dyYears: number[];
   /** Per asset type: how many examined, and how many failed (or lacked data for) each rule. */
+  /** Medians of multiples and health figures, per CVM sector and for the market. */
+  benchmarks: Benchmarks;
   funnel: {
     kind: "stock" | "fii";
     examined: number;
@@ -194,7 +202,8 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   const tickers = [...new Set([...liquid, ...held])];
 
   // 2. A year of bars and the proventos history for those.
-  const bars = await getBars(db, addDays(sessionDate, -380), sessionDate, [...tickers, BENCHMARK]);
+  // Two years of bars: the 24-month return needs them; the rest use the last year.
+  const bars = await getBars(db, addDays(sessionDate, -745), sessionDate, [...tickers, BENCHMARK]);
   const events = await eventsForTickers(db, tickers);
   const fetched = await fetchedIssuers(db);
   // Long history (B3 cash-dividend list); the supplement keeps only ~12 months.
@@ -349,10 +358,18 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
                 0,
               ) / close
           : null,
+      return1d: r(previousTradingDay(sessionDate)),
+      return1w: r(addDays(sessionDate, -7)),
+      return1m: r(addDays(sessionDate, -30)),
       return3m: r(addDays(sessionDate, -91)),
       return6m: r(addDays(sessionDate, -182)),
       returnYtd: r(yearEnd),
       return12m: r(yearAgo),
+      // Null when the history does not reach two years back.
+      return24m:
+        adj.length && adj[0]!.date <= addDays(sessionDate, -730)
+          ? r(addDays(sessionDate, -730))
+          : null,
     };
     results.push({
       ...evaluateDip(m, sessionDate),
@@ -452,7 +469,41 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
         .sort((a, b) => b.failed + b.missing - (a.failed + a.missing)),
     };
   });
-  return { sessionDate, hits, heldOthers, examined: tickers.length, dyYears, funnel };
+  // Peers for the multiples and health figures: CVM sector and the whole market
+  // (one entry per company, so PETR3 and PETR4 count once).
+  const sectors = (await getSetting<CvmSectors>(db, "cvm_sectors"))?.byCvm ?? {};
+  const seen = new Set<string>();
+  const companies: Parameters<typeof benchmarks>[0][number][] = [];
+  for (const x of results) {
+    const cvm = cvmOf(x.metrics.ticker);
+    x.sector = cvm ? (sectors[cvm] ?? null) : null;
+    const f = x.metrics.fund;
+    if (x.metrics.kind === "fii" || !f || !cvm || seen.has(cvm)) continue;
+    seen.add(cvm);
+    companies.push({
+      sector: x.sector,
+      values: {
+        pl: f.pl,
+        pvp: f.pvp,
+        evEbitda: f.evEbitda,
+        evEbit: f.evEbit,
+        netDebtEbitda: f.netDebtEbitda,
+        roe: f.roe,
+        netMargin: f.netMargin,
+      },
+    });
+  }
+  const peers = benchmarks(companies);
+
+  return {
+    sessionDate,
+    hits,
+    heldOthers,
+    examined: tickers.length,
+    dyYears,
+    funnel,
+    benchmarks: peers,
+  };
 }
 
 /** The list for the daily email: the 10 best, in the digest's format. */
@@ -485,4 +536,82 @@ export async function dipScreenForDigest(db: Db, sessionDate: string): Promise<S
     skipped: 0,
     excludedHeld: 0,
   };
+}
+
+/**
+ * Bazin ceiling and Graham fair price for a few stocks (the owner's
+ * holdings), whatever their liquidity: the same sources and rules as the
+ * Oportunidades screen, without the rest of it.
+ */
+export async function stockValuations(
+  db: Db,
+  sessionDate: string,
+  items: readonly { ticker: string; close: number }[],
+): Promise<Map<string, { bazin: number | null; graham: number | null }>> {
+  const out = new Map<string, { bazin: number | null; graham: number | null }>();
+  if (items.length === 0) return out;
+  const tickers = items.map((i) => i.ticker);
+  const assets = new Map(
+    (
+      await db
+        .collection<AssetDoc>(COLLECTIONS.assets)
+        .find({ _id: { $in: tickers } })
+        .toArray()
+    ).map((a) => [a._id, a]),
+  );
+  const histories = await getCashHistories(db, [...new Set(tickers.map(issuerCode))]);
+  const events = await eventsForTickers(db, tickers);
+  const thisYear = Number(sessionDate.slice(0, 4));
+  const decBars = (
+    await Promise.all(
+      [5, 4, 3, 2, 1].map((k) =>
+        getBars(db, `${thisYear - k}-12-10`, `${thisYear - k}-12-31`, tickers),
+      ),
+    )
+  ).flat();
+  const yearEndClose = new Map<string, number>();
+  const yearEndDate = new Map<string, string>();
+  for (const b of decBars) {
+    const k = `${b.ticker}|${b.date.slice(0, 4)}`;
+    if (!yearEndDate.has(k) || b.date > yearEndDate.get(k)!) {
+      yearEndDate.set(k, b.date);
+      yearEndClose.set(k, b.close);
+    }
+  }
+  const cvmOf = (t: string) => histories.get(issuerCode(t))?.codeCVM ?? null;
+  const filings = await loadFilings(db, [
+    ...new Set(tickers.map(cvmOf).filter((c): c is string => Boolean(c))),
+  ]);
+  for (const { ticker: t, close } of items) {
+    const a = assets.get(t);
+    if (!a || a.kind === "fii" || close <= 0) continue;
+    const longCash = ownClassCash(histories.get(issuerCode(t)), a.spec);
+    const avgCash5 = longCash
+      ? historyYields({
+          cash: longCash,
+          shareEvents: ((events.get(t) ?? []) as CorporateEvent[]).filter(
+            (e): e is Extract<CorporateEvent, { kind: "split" | "reverse_split" | "bonus" }> =>
+              e.kind !== "cash",
+          ),
+          years: [],
+          yearEnds: [],
+          close,
+          thisYear,
+        }).avgCash5
+      : null;
+    const cvm = cvmOf(t);
+    const f = cvm ? summarize(filings.get(cvm) ?? []) : null;
+    const graham = f
+      ? valuation(
+          f,
+          close,
+          f.annual.map((y) => yearEndClose.get(`${t}|${y.year}`) ?? null),
+        ).graham
+      : null;
+    out.set(t, {
+      bazin: avgCash5 === null || avgCash5 <= 0 ? null : avgCash5 / BAZIN_YIELD,
+      graham,
+    });
+  }
+  return out;
 }

@@ -7,13 +7,13 @@ import { formatBRL, formatDate, formatPct, formatSignedBRL, formatSignedPct } fr
 import { DISCLAIMER } from "@/core/digest";
 import { buildDashboard, MONTHLY_COST_AUD, RESERVE_ALERT_MONTHS } from "@/server/portfolio";
 import { Nav } from "@/components/Nav";
-import { LineChart } from "@/components/LineChart";
 import { Allocation } from "@/components/Allocation";
+import { MonthlyEvolution } from "@/components/MonthlyEvolution";
 import { HoldingsTable } from "@/components/HoldingsTable";
 import { SortableTable } from "@/components/SortableTable";
 import { monthLabel } from "@/components/chart-utils";
 import { lastClosedMonthLabel } from "@/core/fixed-income";
-import { PeriodReturns, moneyShort, pctShort } from "@/components/PeriodReturns";
+import { PeriodReturns, moneyShort, pctShort, ppShort } from "@/components/PeriodReturns";
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
@@ -34,6 +34,20 @@ const pct2 = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 2,
 });
 const formatPct2 = (v: number) => pct2.format(v).replace(/\u00a0/g, " ");
+
+/** Calendar days from the session date to a date. */
+const daysBetween = (from: string, date?: string) =>
+  date
+    ? Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+    : null;
+
+/** Days to maturity; amber under 90 days. */
+function DaysLeft({ days }: { days: number | null }) {
+  if (days === null) return <>—</>;
+  if (days <= 0) return <span className="status warn">venceu</span>;
+  const text = `${days.toLocaleString("pt-BR")} ${days === 1 ? "dia" : "dias"}`;
+  return days < 90 ? <span className="status warn">{text}</span> : <>{text}</>;
+}
 
 async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const session = await getSession();
@@ -60,6 +74,8 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const reserveLow = d.reserve && d.reserve.months < RESERVE_ALERT_MONTHS;
   const months = d.monthly;
   const p = d.periods;
+  const daysTo = (date?: string) => daysBetween(d.sessionDate, date);
+  const cdiDayDate = p.cdiDay;
   const moved = h.rows.filter((r) => r.dayChangePct !== null && !r.stalePrice);
   const movers = {
     up: moved
@@ -107,8 +123,8 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                   <span className="sr-only">Período</span>
                 </th>
                 <th scope="col">Carteira</th>
-                <th scope="col" title="CDI acumulado no mesmo período, bruto">
-                  CDI
+                <th scope="col" title="Diferença entre a carteira e o CDI no mesmo período">
+                  vs CDI
                 </th>
               </tr>
             </thead>
@@ -126,7 +142,9 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                   <td className={sign(r.gain)}>
                     {moneyShort(r.gain)} ({pctShort(r.pct)})
                   </td>
-                  <td>{cdi === null ? "—" : pctShort(cdi)}</td>
+                  <td className={cdi === null || r.pct === null ? "" : sign(r.pct - cdi)}>
+                    {cdi === null || r.pct === null ? "—" : ppShort(r.pct - cdi)}
+                  </td>
                 </tr>
               ))}
               <tr>
@@ -138,6 +156,14 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
               </tr>
             </tbody>
           </table>
+          <p className="hero-notes">
+            CDI no período: hoje {p.cdi.day === null ? "—" : pctShort(p.cdi.day)}
+            {cdiDayDate ? ` (dia ${formatDate(cdiDayDate)}, último publicado)` : ""} · no mês{" "}
+            {p.cdi.month === null ? "—" : pctShort(p.cdi.month)} · no ano{" "}
+            {p.cdi.year === null ? "—" : pctShort(p.cdi.year)} · 12 meses{" "}
+            {p.cdi.l12m === null ? "—" : pctShort(p.cdi.l12m)}. &quot;vs CDI&quot; = rentabilidade
+            da carteira menos a do CDI, em pontos percentuais.
+          </p>
         </div>
 
         <section className="card">
@@ -213,7 +239,9 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           </p>
         </div>
         <div className="tile">
-          <p className="label">Retorno ao ano (TIR)</p>
+          <p className="label">
+            Retorno ao ano{months[0] ? ` desde ${monthLabel(months[0].month)}` : ""} (TIR)
+          </p>
           <p className="value">{d.xirr.portfolio !== null ? formatPct(d.xirr.portfolio) : "—"}</p>
           <p className="sub">
             CDI no mesmo período: {d.xirr.cdi !== null ? formatPct(d.xirr.cdi) : "—"}
@@ -242,67 +270,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
 
       <div className="grid two">
         <section className="card" style={{ gridColumn: "1 / -1" }}>
-          <h2>
-            Evolução mês a mês<small>fim de cada mês</small>
-          </h2>
-          {months.length > 1 ? (
-            <>
-              <LineChart
-                title="Patrimônio, carteira só CDI e aportes, mês a mês"
-                legend
-                x={months.map((m) => m.month)}
-                series={[
-                  {
-                    id: "real",
-                    label: "Patrimônio real",
-                    color: "var(--s1)",
-                    values: months.map((m) => m.real),
-                  },
-                  {
-                    id: "cdi",
-                    label: "Se rendesse 100% do CDI",
-                    color: "var(--s2)",
-                    values: months.map((m) => m.shadow),
-                  },
-                  {
-                    id: "aportes",
-                    label: "Aportes líquidos",
-                    color: "var(--s3)",
-                    values: months.map((m) => m.contributed),
-                  },
-                ]}
-              />
-              <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-                O patrimônio real aparece a partir de quando há registro (planilha desde jun/26; o
-                app passa a gravar todo dia).
-              </p>
-              <details className="table-view">
-                <summary>Ver tabela</summary>
-                <SortableTable
-                  columns={[
-                    { label: "Mês" },
-                    { label: "Aportes líquidos", numeric: true, desc: true },
-                    { label: "Só CDI", numeric: true, desc: true },
-                    { label: "Patrimônio real", numeric: true, desc: true },
-                  ]}
-                  rows={months.map((m) => ({
-                    key: m.month,
-                    sort: [m.month, m.contributed, m.shadow, m.real],
-                    cells: [
-                      monthLabel(m.month),
-                      formatBRL(m.contributed),
-                      formatBRL(m.shadow),
-                      m.real !== null ? formatBRL(m.real) : "—",
-                    ],
-                  }))}
-                />
-              </details>
-            </>
-          ) : (
-            <p className="muted">
-              Importe os aportes e carregue o CDI na Administração para ver a evolução.
-            </p>
-          )}
+          <MonthlyEvolution months={months} />
         </section>
 
         <section className="card">
@@ -386,7 +354,11 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           <h2>
             Ações, FIIs, ETFs e cripto<small>fechamento de {formatDate(h.sessionDate)}</small>
           </h2>
-          <HoldingsTable rows={h.rows} classes={h.byClass.map((c) => c.assetClass)} />
+          <HoldingsTable
+            rows={h.rows}
+            classes={h.byClass.map((c) => c.assetClass)}
+            extras={d.positionExtras}
+          />
         </section>
 
         {d.fixedIncome.length || d.cash || d.receivables.length ? (
@@ -401,6 +373,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                 { label: "Taxa", numeric: true, desc: true },
                 { label: "Aplicação" },
                 { label: "Vencimento" },
+                { label: "Vence em", numeric: true },
                 { label: "Aplicado", numeric: true, desc: true },
                 { label: "Valor", numeric: true, desc: true },
                 { label: "No dia", numeric: true, desc: true },
@@ -421,6 +394,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                     f.lot.pctOfCdi,
                     f.lot.applicationDate ?? null,
                     f.lot.maturity ?? null,
+                    daysTo(f.lot.maturity),
                     f.lot.principal ?? null,
                     f.value,
                     f.dayGain,
@@ -436,6 +410,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                     `${num.format(f.lot.pctOfCdi * 100)}% CDI`,
                     f.lot.applicationDate ? formatDate(f.lot.applicationDate) : "—",
                     f.lot.maturity ? formatDate(f.lot.maturity) : "—",
+                    <DaysLeft key="d" days={daysTo(f.lot.maturity)} />,
                     f.lot.principal ? formatBRL(f.lot.principal) : "—",
                     formatBRL(f.value),
                     f.dayGain ? formatSignedBRL(f.dayGain) : "—",
@@ -455,7 +430,8 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                   ],
                 };
               })}
-              // Total first, as in the positions table; cash and proventos below.
+              // Largest first; total on top, as in the positions table.
+              defaultSort={{ col: 6, dir: -1 }}
               pinnedTop={
                 d.fixedIncome.length
                   ? [
@@ -465,6 +441,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                         sort: [],
                         cells: [
                           "Total da renda fixa",
+                          "",
                           "",
                           "",
                           "",
@@ -487,6 +464,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                         sort: [],
                         cells: [
                           "Saldo em conta",
+                          "",
                           "",
                           "",
                           "",
@@ -528,6 +506,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                               </ul>
                             </details>
                           </Fragment>,
+                          "",
                           "",
                           "",
                           "",
