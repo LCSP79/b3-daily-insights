@@ -9,6 +9,7 @@ import {
   buildDashboard,
   buildProjection,
   FIXED_SCENARIO_RATE,
+  PROJECTION_CHART_LABELS,
   PROJECTION_YEARS,
 } from "@/server/portfolio";
 import { Nav } from "@/components/Nav";
@@ -46,8 +47,15 @@ async function Projecao() {
     ...(p.focusPts ? [{ id: "focus", label: "Focus (base)", points: yearEnds(p.focusPts) }] : []),
     { id: "fixo", label: fixedLabel, points: yearEnds(p.fixed) },
   ];
+  // The current month is not projected: its year end is today's value.
+  const today = { contributed: d.contributed, value: d.total };
   const at = (pts: ProjectionPoint[] | null, y: number) =>
-    pts?.find((x) => x.month === `${y}-12`) ?? null;
+    pts
+      ? (pts.find((x) => x.month === `${y}-12`) ??
+        (`${y}-12` === d.sessionDate.slice(0, 7) ? { month: `${y}-12`, ...today } : null))
+      : null;
+  const yearLabel = (y: number) =>
+    `dez/${String(y).slice(2)}${`${y}-12` === d.sessionDate.slice(0, 7) ? " (hoje)" : ""}`;
   const y = p.plan.yearly;
 
   return (
@@ -59,7 +67,7 @@ async function Projecao() {
             a partir de {formatBRL(d.total)} em {formatDate(d.sessionDate)}
           </small>
         </h2>
-        <ProjectionChart scenarios={scenarios} labelled={PROJECTION_YEARS.map(String)} />
+        <ProjectionChart scenarios={scenarios} labelled={PROJECTION_CHART_LABELS.map(String)} />
         <div style={{ marginTop: "1rem" }}>
           <SortableTable
             columns={[
@@ -68,14 +76,15 @@ async function Projecao() {
               ...(p.focusPts ? [{ label: "Focus (base)", numeric: true, desc: true }] : []),
               { label: fixedLabel, numeric: true, desc: true },
             ]}
-            rows={PROJECTION_YEARS.map((year) => {
+            className="stack"
+            rows={PROJECTION_YEARS.filter((year) => at(p.fixed, year)).map((year) => {
               const f = at(p.fixed, year)!;
               const fo = at(p.focusPts, year);
               return {
                 key: String(year),
                 sort: [year, f.contributed, ...(fo ? [fo.value] : []), f.value],
                 cells: [
-                  String(year),
+                  yearLabel(year),
                   formatBRL(f.contributed),
                   ...(fo ? [formatBRL(fo.value)] : []),
                   formatBRL(f.value),

@@ -66,6 +66,10 @@ export function HoldingsTable({ rows, classes }: Props) {
   // Selected types; empty means all.
   const [selected, setSelected] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 } | null>(null);
+  // Asset types whose positions are hidden under their subtotal (tap the subtotal).
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const toggleCollapsed = (c: string) =>
+    setCollapsed((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]));
 
   const visible = useMemo(
     () => rows.filter((r) => selected.length === 0 || selected.includes(r.assetClass)),
@@ -189,6 +193,14 @@ export function HoldingsTable({ rows, classes }: Props) {
                 cost={visibleCost}
                 weight={total > 0 ? 1 : 0}
                 weightOf={weightOf}
+                collapsed={groups.every((g) => g.cls && collapsed.includes(g.cls))}
+                onToggle={() =>
+                  setCollapsed(
+                    groups.every((g) => g.cls && collapsed.includes(g.cls))
+                      ? []
+                      : groups.map((g) => g.cls!).filter(Boolean),
+                  )
+                }
               />
             ) : null}
             {groups.map((g) => {
@@ -208,7 +220,10 @@ export function HoldingsTable({ rows, classes }: Props) {
                             .join(" + ")
                         : "Todos"
                   }
-                  rows={g.rows}
+                  rows={g.cls && collapsed.includes(g.cls) ? [] : g.rows}
+                  count={g.rows.length}
+                  collapsed={g.cls ? collapsed.includes(g.cls) : undefined}
+                  onToggle={g.cls ? () => toggleCollapsed(g.cls!) : undefined}
                   value={value}
                   pnl={pnl}
                   pnlPct={cost > 0 ? pnl / cost : null}
@@ -225,7 +240,8 @@ export function HoldingsTable({ rows, classes }: Props) {
       <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
         &quot;C/ proventos&quot; soma ao resultado os proventos com data-com desde a compra, pagos
         ou a receber (brutos). Marque um ou mais tipos (clique de novo para desmarcar). Peso em
-        relação ao que está filtrado. Clique no título de uma coluna para ordenar.
+        relação ao que está filtrado. Clique no título de uma coluna para ordenar. Toque no subtotal
+        de um tipo para esconder ou mostrar as posições dele (no Total, todas de uma vez).
       </p>
     </>
   );
@@ -243,12 +259,45 @@ function GroupRows(props: {
   cost: number;
   weight: number;
   weightOf: (r: PositionRow) => number;
+  /** Number of positions in the group (shown when they are hidden). */
+  count?: number;
+  /** Set when the group can be folded: whether its positions are hidden. */
+  collapsed?: boolean;
+  onToggle?: () => void;
 }) {
+  const foldable = props.onToggle !== undefined;
   return (
     <>
-      <tr className={props.total ? "sub total" : "sub"}>
+      <tr
+        className={[props.total ? "sub total" : "sub", foldable ? "foldable" : ""].join(" ").trim()}
+        onClick={props.onToggle}
+      >
         <td colSpan={5} className="group-label">
-          <span className="sticky-label">{props.label}</span>
+          <span className="sticky-label">
+            {foldable ? (
+              <button
+                type="button"
+                className="fold"
+                aria-expanded={!props.collapsed}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.onToggle!();
+                }}
+              >
+                <span aria-hidden="true" className="fold-mark">
+                  {props.collapsed ? "▸" : "▾"}
+                </span>
+                {props.label}
+                {props.collapsed && props.count ? (
+                  <span className="fold-count">
+                    {props.count} {props.count === 1 ? "ativo" : "ativos"}
+                  </span>
+                ) : null}
+              </button>
+            ) : (
+              props.label
+            )}
+          </span>
         </td>
         <td data-label={COLUMNS[5].label} className="n">
           {formatBRL(props.value)}

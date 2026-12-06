@@ -1136,3 +1136,72 @@ table.period-returns td.n {
   display: block;
   font-size: 0.75rem;
 }
+
+/* Foldable subtotal rows in the positions table. */
+tr.foldable {
+  cursor: pointer;
+}
+
+button.fold {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  font: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+
+button.fold:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.fold-mark {
+  display: inline-block;
+  width: 0.75rem;
+  color: var(--muted);
+}
+
+.fold-count {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* Cards with long values (projection): one label/value pair per line. */
+@media (max-width: 40rem) {
+  table.cards.stack tr {
+    grid-template-columns: 1fr;
+  }
+
+  table.cards.stack td {
+    white-space: nowrap;
+  }
+}
+
+/*
+ * Card cells: the value never breaks in the middle ("R$" / "15,57"). When the
+ * label and the value do not fit side by side, the value drops to its own
+ * line, aligned right; badges (e.g. "da empresa") wrap instead of overflowing.
+ */
+@media (max-width: 40rem) {
+  table.cards td,
+  table.num.cards td {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    column-gap: 0.375rem;
+    row-gap: 0;
+    white-space: nowrap;
+  }
+
+  table.cards td::before {
+    flex: 1 0 auto;
+  }
+
+  table.cards td > * {
+    max-width: 100%;
+  }
+}

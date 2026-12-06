@@ -31,7 +31,7 @@ export interface ClassReturns {
   day: PeriodResult;
   month: PeriodResult;
   year: PeriodResult;
-  /** Today's value against what the position cost (average price × units; applied amount for renda fixa). */
+  /** Today's value plus proventos since the first buy, against what the position cost (average price × units; applied amount for renda fixa). */
   vsCost: PeriodResult;
 }
 
@@ -193,6 +193,29 @@ export async function buildClassReturns(
     return periodResult({ from: start, to, start: v0, end: v1, flows });
   };
 
+  // Proventos since the first buy of each open position, paid or receivable
+  // (gross), as the positions table's "C/ proventos" column counts them.
+  const positionsCache = new Map<string, ReturnType<typeof positionsAt>>();
+  const unitsOn = (ticker: string, account: string, date: string) => {
+    let ps = positionsCache.get(date);
+    if (!ps) {
+      ps = positionsAt(date);
+      positionsCache.set(date, ps);
+    }
+    return ps.find((p) => p.ticker === ticker && p.account === account)?.quantity ?? 0;
+  };
+  const incomeSinceBuy = (k: ReturnClass) => {
+    let sum = 0;
+    for (const p of atEnd) {
+      if (classByTicker.get(p.ticker) !== k || !p.firstBuyDate) continue;
+      for (const e of events.get(p.ticker) ?? []) {
+        if (e.kind !== "cash" || e.dataCom < p.firstBuyDate || e.dataCom > session) continue;
+        sum += unitsOn(p.ticker, p.account, e.dataCom) * e.amount;
+      }
+    }
+    return sum;
+  };
+
   const keys: ReturnClass[] = ["stock", "fii", "etf", "crypto", "fixed_income"];
   const classes = keys
     .map((k): ClassReturns => {
@@ -211,9 +234,10 @@ export async function buildClassReturns(
           : atEnd
               .filter((p) => classByTicker.get(p.ticker) === k)
               .reduce((s, p) => s + p.costBasis, 0);
+      const income = k === "fixed_income" ? 0 : incomeSinceBuy(k);
       const vsCost: PeriodResult = {
-        gain: endValue - cost,
-        pct: cost > 0.01 ? endValue / cost - 1 : null,
+        gain: endValue - cost + income,
+        pct: cost > 0.01 ? (endValue - cost + income) / cost : null,
         base: cost,
       };
       return {

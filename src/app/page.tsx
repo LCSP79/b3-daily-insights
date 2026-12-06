@@ -123,8 +123,8 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           <p className="muted fine">
             Hoje e no mês: ações, FIIs, ETFs e cripto pelo fechamento, somando os proventos com
             data-ex no período; renda fixa pelo valor da XP corrigido pelo CDI. Vs. preço médio:
-            valor de hoje contra o custo da posição, só preço (sem proventos); na renda fixa, contra
-            o valor aplicado. Saldo em conta e proventos a receber ficam fora.
+            valor de hoje mais os proventos desde a compra (pagos ou a receber, brutos), contra o
+            custo da posição; na renda fixa, contra o valor aplicado. O saldo em conta fica fora.
           </p>
         </section>
 

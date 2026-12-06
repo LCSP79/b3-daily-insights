@@ -53,7 +53,7 @@ export function PeriodReturns({ table, session }: { table: PeriodTable; session:
     [
       "vsCost",
       "Vs. preço médio",
-      "Valor de hoje contra o custo da posição (preço médio × quantidade; valor aplicado na renda fixa)",
+      "Valor de hoje mais os proventos desde a compra, contra o custo da posição (preço médio × quantidade; valor aplicado na renda fixa)",
     ],
   ];
   return (
