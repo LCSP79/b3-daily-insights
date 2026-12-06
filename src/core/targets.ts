@@ -60,6 +60,13 @@ const RECS: [TargetQuote["recommendation"], RegExp][] = [
 const SOCIAL =
   /\/\/(www\.)?(instagram|facebook|x|twitter|tiktok|youtube|linkedin|threads|t\.me|whatsapp)\.(com|me|net)\b/i;
 
+/** A price in reais: "1.250,00", "20", "20,5" (a dot only as thousands). */
+const BRL = String.raw`(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)`;
+
+/** A company name or ticker as a whole word, accents and symbols escaped. */
+const nameRe = (n: string, flags: string) =>
+  new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, flags);
+
 const num = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
 
 /** Split into sentences, keeping it simple (news prose). */
@@ -81,12 +88,13 @@ export function extractTargets(
   doc: { text: string; url: string; date: string | null; title?: string },
   names: readonly string[],
   price: number | null,
+  /** Houses that are the company itself (Bradesco for BBDC4): never the author. */
+  excludeHouses: readonly string[] = [],
 ): TargetQuote[] {
   const out: TargetQuote[] = [];
   // Undated pages and social media posts are not sources to show.
   if (!doc.date || SOCIAL.test(doc.url)) return out;
-  const mentions = (s: string) =>
-    names.some((n) => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(s));
+  const mentions = (s: string) => names.some((n) => nameRe(n, "i").test(s));
   const list = sentences(`${doc.title ? doc.title + ". " : ""}${doc.text}`);
   for (let i = 0; i < list.length; i++) {
     const s = list[i]!;
@@ -95,18 +103,28 @@ export function extractTargets(
     // "de R$ 56,50 para R$ 50,00": the new one; else the first R$ after
     // "alvo" that is not an old value cut off by the snippet ("de R$ 45…").
     const after = s.slice(s.search(/(pre[çc]o[- ]?alvo|target|valor justo)/i));
-    const toNew = /para\s*R\$ ?([\d.]+(?:,\d+)?)/i.exec(after);
-    const single = /R\$ ?([\d.]+(?:,\d+)?)/i.exec(after);
+    const toNew = new RegExp(`para\\s*R\\$ ?${BRL}`, "i").exec(after);
+    const single = new RegExp(`R\\$ ?${BRL}`, "i").exec(after);
+    // Cut off only when nothing follows (or an ellipsis): "…de R$ 20." is a
+    // full sentence ending in the target.
+    const rest = single ? after.slice(single.index + single[0].length).trim() : "";
     const cutOld =
       single &&
       /\bde\s*$/i.test(after.slice(0, single.index)) &&
-      after.length - (single.index + single[0].length) < 4;
+      (rest === "" || /^(\.\.\.|…|\[\.\.\.\])/.test(rest));
     const value = toNew ? num(toNew[1]!) : single && !cutOld ? num(single[1]!) : NaN;
     if (!Number.isFinite(value) || value <= 0) continue;
     if (price && (value < price * 0.3 || value > price * 4)) continue;
-    const context = `${list[i - 1] ?? ""} ${s}`;
+    // The company's own names are not the house that wrote about it: "o
+    // Bradesco teve o preço-alvo cortado pelo JPMorgan" is JPMorgan's.
+    const masked = (t: string) => names.reduce((acc, n) => acc.replace(nameRe(n, "gi"), " "), t);
+    const allowed = HOUSES.filter(([h]) => !excludeHouses.includes(h));
+    const own = masked(s);
+    const context = masked(`${list[i - 1] ?? ""} ${s}`);
     const house =
-      HOUSES.find(([, re]) => re.test(s))?.[0] ?? HOUSES.find(([, re]) => re.test(context))?.[0];
+      allowed.find(([, re]) => re.test(own))?.[0] ??
+      allowed.find(([, re]) => re.test(context))?.[0];
+    HOUSES.find(([, re]) => re.test(s))?.[0] ?? HOUSES.find(([, re]) => re.test(context))?.[0];
     if (!house) continue;
     const recommendation = RECS.find(([, re]) => re.test(s))?.[0] ?? null;
     // One per house per article: the first statement is the headline one.

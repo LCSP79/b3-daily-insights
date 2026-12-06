@@ -44,27 +44,19 @@ const CASES: [string, string[], number, string[]][] = [
     "BBDC4",
     ["BBDC4", "BBDC3", "Bradesco"],
     14.34,
-    [
-      "BBDC4 Bradesco preço-alvo recomendação",
-      "Bradesco BBDC4 preço-alvo",
-      "preço-alvo Bradesco ações eleva reduz",
-      "Bradesco recomendação compra neutra preço-alvo banco",
-    ],
+    ["BBDC4 Bradesco preço-alvo recomendação", "Bradesco BBDC4 preço-alvo"],
   ],
-  [
-    "GRND3",
-    ["GRND3", "Grendene"],
-    3.72,
-    ["GRND3 Grendene preço-alvo recomendação", "Grendene preço-alvo"],
-  ],
+  ["GRND3", ["GRND3", "Grendene"], 3.72, ["GRND3 Grendene preço-alvo recomendação"]],
 ];
 
 async function main() {
   for (const [ticker, names, price, queries] of CASES) {
     for (const q of queries) {
-      for (const extra of [{}, { search_depth: "advanced" }]) {
+      for (const extra of [{}]) {
         const docs = await tavily(q, extra);
-        const found = docs.flatMap((d) => extractTargets(d, names, price));
+        const found = docs.flatMap((d) =>
+          extractTargets(d, names, price, ticker === "BBDC4" ? ["Bradesco", "Bradesco BBI"] : []),
+        );
         console.log(
           `\n=== ${ticker} «${q}» ${JSON.stringify(extra)}: ${docs.length} results, ${found.length} targets`,
         );
