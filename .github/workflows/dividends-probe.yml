@@ -9,6 +9,8 @@ on:
       - "scripts/probe-bcb.ts"
       - "scripts/probe-dip.ts"
       - "scripts/probe-brapi.ts"
+      - "scripts/probe-targets.ts"
+      - "src/core/targets.ts"
       - ".github/workflows/dividends-probe.yml"
   workflow_dispatch:
 
@@ -26,6 +28,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/probe-brapi.ts
+      - run: npx tsx scripts/probe-targets.ts
         env:
-          BRAPI_TOKEN: ${{ secrets.BRAPI_TOKEN }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
