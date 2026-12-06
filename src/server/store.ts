@@ -779,6 +779,9 @@ export async function cashHistoryToRefresh(db: Db, codes: readonly string[], sta
             _id: { $in: [...codes] },
             cashHistoryFetched: { $gte: staleBefore },
             cashHistoryVersion: CASH_HISTORY_VERSION,
+            // An empty history is retried: B3 may not have answered to the
+            // trading name (see cashNameVariants).
+            cashYears: { $exists: true, $ne: [] },
           },
           { projection: { _id: 1 } },
         )
