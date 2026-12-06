@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { MobileSort } from "./MobileSort";
 
 export interface SortColumn {
   label: ReactNode;
@@ -60,16 +61,34 @@ export function SortableTable({
   const render = (r: SortRow) => (
     <tr key={r.key} className={r.className}>
       {r.cells.map((c, i) => (
-        <td key={i} className={columns[i]?.numeric ? "n" : undefined}>
+        <td
+          key={i}
+          className={columns[i]?.numeric ? "n" : undefined}
+          data-label={
+            typeof columns[i]?.label === "string" ? (columns[i]!.label as string) : undefined
+          }
+        >
           {c}
         </td>
       ))}
     </tr>
   );
 
+  const labels = columns.map((c, i) => ({
+    value: String(i),
+    label: typeof c.label === "string" ? c.label : `Coluna ${i + 1}`,
+  }));
   return (
     <div className="scroll-x">
-      <table className={`num sortable ${className ?? ""}`}>
+      {rows.length > 1 ? (
+        <MobileSort
+          options={[{ value: "", label: "Ordem original" }, ...labels]}
+          value={sort ? String(sort.col) : ""}
+          dir={sort?.dir ?? 1}
+          onChange={(v, dir) => setSort(v === "" ? null : { col: Number(v), dir })}
+        />
+      ) : null}
+      <table className={`num sortable cards ${className ?? ""}`}>
         <thead>
           <tr>
             {columns.map((c, i) => (

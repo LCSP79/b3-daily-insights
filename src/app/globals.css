@@ -796,3 +796,190 @@ table.sortable th[draggable="true"] {
 table.sortable th.dragging {
   opacity: 0.4;
 }
+
+/* ------------------------------------------------------------------ */
+/* Phones: wide tables become cards (one card per row)                 */
+/* ------------------------------------------------------------------ */
+
+/* Grid children may shrink below their content (avoids page-wide overflow). */
+.grid > * {
+  min-width: 0;
+}
+
+.mobile-sort {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .mobile-sort {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.75rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .mobile-sort select {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.375rem 0.5rem;
+    max-width: 14rem;
+  }
+
+  .mobile-sort button {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.375rem 0.625rem;
+    font-weight: 600;
+  }
+
+  .scroll-x:has(table.cards) {
+    overflow: visible;
+  }
+
+  table.cards,
+  table.cards tbody {
+    display: block;
+    width: 100%;
+  }
+
+  table.cards thead {
+    display: none;
+  }
+
+  table.cards tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.5rem 0.75rem;
+    margin-bottom: 0.5rem;
+    background: var(--surface);
+  }
+
+  table.cards td,
+  table.num.cards td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.1875rem 0;
+    border: 0;
+    white-space: normal;
+    text-align: right;
+    min-width: 0;
+    font-size: 0.8125rem;
+  }
+
+  table.cards td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.6875rem;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  /* First cell: the asset or title, across the whole card. */
+  table.cards td:first-child,
+  table.sortable.cards th:first-child,
+  table.sortable.cards td:first-child {
+    position: static;
+    box-shadow: none;
+    background: none;
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    text-align: left;
+    padding-bottom: 0.25rem;
+  }
+
+  table.cards td:first-child::before,
+  table.cards td:not([data-label])::before {
+    content: none;
+  }
+
+  table.cards td:empty {
+    display: none;
+  }
+
+  /* Long text (reasons) spans the card. */
+  table.cards td.wrap {
+    grid-column: 1 / -1;
+    display: block;
+    text-align: left;
+    min-width: 0;
+  }
+
+  table.cards td.wrap::before {
+    display: block;
+  }
+
+  /* Group and total rows: highlighted cards. */
+  table.cards tr.sub {
+    background: var(--bg);
+    border-color: var(--viz-axis);
+  }
+
+  table.cards td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .sticky-label {
+    position: static;
+  }
+}
+
+@media (max-width: 40rem) {
+  table.cards td.wrap:empty {
+    display: none;
+  }
+
+  table.cards td .status {
+    white-space: nowrap;
+  }
+}
+
+/* Section names above the column titles (Oportunidades). */
+table.sortable thead tr.groups th {
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+
+table.sortable thead tr.groups th:first-child {
+  border-left: 0;
+}
+
+table.sortable td.group-start {
+  border-left: 1px solid var(--border);
+}
+
+.col-group {
+  margin: 0.5rem 0 0.125rem;
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+  table.cards td.group-start {
+    border-left: 0;
+  }
+}

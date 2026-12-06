@@ -30,6 +30,8 @@ const base: DipMetrics = {
     pl: 6,
     pvp: 1,
     evEbitda: 4,
+    evEbit: 5,
+    graham: 14,
     roe: 0.15,
     netDebtEbitda: 1,
     netMargin: 0.1,
@@ -211,5 +213,23 @@ describe("health rules from the financial statements", () => {
       "health-margin",
       "health-pl",
     ]);
+  });
+});
+
+describe("Greenblatt's magic formula", () => {
+  it("adds the positions by EV/EBIT (lowest) and ROE (highest)", async () => {
+    const { magicFormulaRanks } = await import("@/core/dip");
+    const r = magicFormulaRanks([
+      { ticker: "A", evEbit: 3, roe: 0.1 }, // ev 1st, roe 3rd → 0+2
+      { ticker: "B", evEbit: 6, roe: 0.3 }, // ev 3rd, roe 1st → 2+0
+      { ticker: "C", evEbit: 4, roe: 0.2 }, // ev 2nd, roe 2nd → 1+1 (tie: lower EV/EBIT first)
+      { ticker: "BANK", evEbit: null, roe: 0.2 },
+    ]);
+    expect([...r.entries()]).toEqual([
+      ["A", 1],
+      ["C", 2],
+      ["B", 3],
+    ]);
+    expect(r.has("BANK")).toBe(false);
   });
 });

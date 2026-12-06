@@ -222,6 +222,8 @@ describe("TTM and multiples", () => {
 
     const v = valuation(f, 12, [5, 8, 10, 12, 15]);
     expect(v.pl).toBeCloseTo(12 / (120 / 100), 9); // 10
+    expect(v.graham).toBeCloseTo(Math.sqrt(22.5 * 1.2 * 5), 9);
+    expect(v.evEbit).toBeCloseTo((1200 + 200) / (150 + 120 - 110), 9);
     expect(v.pvp).toBeCloseTo(12 / 5, 9);
     expect(v.evEbitda).toBeCloseTo((1200 + 200) / 212, 9);
     expect(v.roe).toBeCloseTo(120 / 500, 9);
@@ -289,6 +291,7 @@ describe("share counts filed in units or thousands", () => {
       netIncomeTtm: 1_267_950_000,
       revenueTtm: 8_971_840_000,
       ebitdaTtm: 3_042_118_000,
+      ebitTtm: 2_254_939_000,
       equity: 9_092_225_000,
       netDebt: 8_089_264_000,
       shares: 379_181,

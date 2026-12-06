@@ -221,6 +221,8 @@ export interface Fundamentals {
   netIncomeTtm: number | null;
   revenueTtm: number | null;
   ebitdaTtm: number | null;
+  /** Operating profit (EBIT) of the last twelve months. */
+  ebitTtm: number | null;
   equity: number | null;
   netDebt: number | null;
   shares: number | null;
@@ -285,6 +287,7 @@ export function summarize(filings: readonly Filing[]): Fundamentals | null {
       (f) => f.prevRevenue,
     ),
     ebitdaTtm: latest.financial || ebit === null ? null : ebit + (da ?? 0),
+    ebitTtm: latest.financial ? null : ebit,
     equity: latest.equity,
     netDebt: latest.financial || latest.debt === null ? null : latest.debt - (latest.cash ?? 0),
     shares: latest.shares ?? [...sorted].reverse().find((f) => f.shares)?.shares ?? null,
@@ -294,6 +297,10 @@ export function summarize(filings: readonly Filing[]): Fundamentals | null {
 
 export interface Valuation {
   pl: number | null;
+  /** EV ÷ EBIT (Greenblatt's "earnings yield", inverted). */
+  evEbit: number | null;
+  /** Benjamin Graham's fair price: √(22,5 × LPA × VPA). */
+  graham: number | null;
   pvp: number | null;
   evEbitda: number | null;
   roe: number | null;
@@ -360,6 +367,8 @@ export function valuation(
   const withData = f.annual.filter((a) => a.netIncome !== null);
   return {
     pl: lpa ? price / lpa : null,
+    evEbit: ev !== null && f.ebitTtm && f.ebitTtm > 0 ? ev / f.ebitTtm : null,
+    graham: lpa && vpa && lpa > 0 && vpa > 0 ? Math.sqrt(22.5 * lpa * vpa) : null,
     pvp: vpa && vpa > 0 ? price / vpa : null,
     evEbitda: ev !== null && f.ebitdaTtm && f.ebitdaTtm > 0 ? ev / f.ebitdaTtm : null,
     roe: f.netIncomeTtm !== null && f.equity && f.equity > 0 ? f.netIncomeTtm / f.equity : null,
