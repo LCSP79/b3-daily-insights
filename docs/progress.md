@@ -89,15 +89,16 @@
 - Fixed income and cash are not in the email totals yet (Phase 3, §4.10).
 - Buy-screen rules are placeholders until the owner defines them.
 
-## Phase 3 — Website: dashboard, CDI comparison and projection (in progress)
+## Phase 3 — Website: dashboard, CDI comparison, projection and opportunities
 
 What you can see now:
 
-- **Painel** (home page): total wealth, result on what you put in, what it would be if everything earned 100% of the CDI, yearly return (TIR) against the CDI's, and how many months of A$ 6.000 the portfolio covers. Below: a month-by-month chart (real value, CDI-only value, net contributions), allocation by class, today's insights, upcoming data-com, every position with result and proventos, and each CDB/LCA/LCI.
-- **Projeção**: year-by-year chart to 2040 (contributions vs interest), with the Focus and fixed 13,65% scenarios, and a table for 2030, 2035 and 2040.
-- **Each asset** (click a ticker): price chart with your average price and your purchases marked, plus the proventos table showing what you received.
-- **Oportunidades**: today's list under the provisional rules, until the "buy the dip in healthy companies" rules are approved.
+- **Painel**: total wealth (matches XP's screen to the cent, proventos receivable included), result on what you put in, the same money at 100% of the CDI, yearly return (TIR) against the CDI's, and months of A$ 6.000 covered. A filter by broker (XP, Binance or both) applies to the whole page. Month-by-month chart, allocation, a box per broker, today's insights, upcoming data-com, positions (filter by type, sortable, total of what is selected, result with proventos) and fixed income (gain of the day and of the last closed month, gross and net of income tax).
+- **Projeção**: to 2040 under the Focus survey and a fixed 13,65%, with R$ 10.000 a month and R$ 60.000 each May from 2027.
+- **Each asset**: price chart with your average price and purchases, and the proventos table.
+- **Oportunidades** (rules approved on 06/12/2026): stocks above, FIIs below. Stocks must have fallen 20% from the 12-month high, stopped falling, paid in 4 of the last 5 years, yield 5%+ and trade below the Bazin ceiling; the CVM health rules (profit, ROE, debt, margin, P/L vs its own history) apply once the statements are loaded. Columns for P/L, P/VP, EV/EBITDA, DY of each of the last 5 years, 3/6/12-month and year returns; choose, hide and move columns. Holdings that do not qualify are listed with the reason.
+- Every table sorts by clicking a column; tables keep the asset column fixed on phones.
 
-New data: CDI, Australian dollar and Focus come from the Banco Central every day; contributions, fixed income and the workbook's typed totals are imported once from the seed files.
+New data sources: Banco Central (CDI, Australian dollar, Focus), B3's long proventos list (since 2004) and CVM financial statements (DFP/ITR). The daily job keeps them up to date.
 
-To start: in Administração, press "Importar carteira…" and then "Atualizar CDI, dólar australiano e Focus".
+Still open: email improvements (next), FII P/VP from the CVM monthly fund report, and whether May's R$ 60.000 replaces or adds to that month's R$ 10.000 (it replaces, for now). Fixed income uses XP's last figure accrued by the CDI, because accruing from the principal came out ~0,6% above XP.
