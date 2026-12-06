@@ -12,8 +12,9 @@ import { audPerBrl, focusRatePath, OWNER_PLAN, project, reserveMonths } from "@/
 import type { DailyPosition } from "@/core/report";
 import type { Insight } from "@/core/insights";
 import { fetchCdi, fetchFocusSelic, fetchPtaxAud, type FetchOptions, type FocusSelic } from "./bcb";
-import { buildClassReturns, type PeriodTable } from "./class-returns";
-import { buildHoldings, type Receivable, type UpcomingDistribution } from "./jobs";
+import { stockValuations } from "./opportunities";
+import { buildClassReturns, withCashAndReceivables, type PeriodTable } from "./class-returns";
+import { buildHoldings, performanceFor, type Receivable, type UpcomingDistribution } from "./jobs";
 import {
   ensureSchema,
   getCdi,
@@ -262,6 +263,16 @@ export function summarizeAccounts(
   return list.filter((a) => a.value !== 0 || a.contributed !== 0).sort((x, y) => y.value - x.value);
 }
 
+export interface PositionExtra {
+  /** Asset's total return (adjusted for proventos): day, month to date, year, 12 months. */
+  returns: { day: number | null; month: number | null; year: number | null; l12m: number | null };
+  /** Stocks: Bazin ceiling and Graham fair price. */
+  bazin: number | null;
+  graham: number | null;
+  /** Proventos of the last 12 months ÷ the position's cost (FIIs mostly). */
+  yieldOnCost: number | null;
+}
+
 export interface Dashboard {
   sessionDate: string;
   holdings: DailyPosition;
@@ -288,6 +299,8 @@ export interface Dashboard {
   accounts: string[];
   account: string | null;
   monthly: MonthPoint[];
+  /** Per position (key account|ticker): returns, valuations and yield on cost. */
+  positionExtras: Record<string, PositionExtra>;
   /** Day, month and year result per asset class. */
   periods: PeriodTable;
   notes: string[];
@@ -356,6 +369,36 @@ export async function buildDashboard(
     notes.push("Renda fixa ainda não importada (Administração → Carteira).");
 
   const holdings = holdingsView.position;
+  const heldTickers = [...new Set(holdings.rows.map((r) => r.ticker))];
+  const [perf, vals] = await Promise.all([
+    performanceFor(db, heldTickers, session),
+    stockValuations(
+      db,
+      session,
+      holdings.rows
+        .filter((r) => r.assetClass === "stock" || r.assetClass === "unit")
+        .filter((r, i, all) => all.findIndex((x) => x.ticker === r.ticker) === i)
+        .map((r) => ({ ticker: r.ticker, close: r.close ?? 0 })),
+    ),
+  ]);
+  const positionExtras: Record<string, PositionExtra> = {};
+  for (const r of holdings.rows) {
+    const k = `${r.account}|${r.ticker}`;
+    const pf = perf.get(r.ticker);
+    const v = vals.get(r.ticker);
+    const inc = holdingsView.income12m.get(k) ?? 0;
+    positionExtras[k] = {
+      returns: {
+        day: pf?.return1d ?? null,
+        month: pf?.returnMtd ?? null,
+        year: pf?.returnYtd ?? null,
+        l12m: pf?.return12m ?? null,
+      },
+      bazin: v?.bazin ?? null,
+      graham: v?.graham ?? null,
+      yieldOnCost: inc > 0 && r.costBasis > 0 ? inc / r.costBasis : null,
+    };
+  }
   const computed = holdingsView.receivables.map((r) => ({ ...r, source: "b3" as const }));
   const manual = (await loadManualReceivables(db))
     .filter((m) => inAccount(m.account) && m.paymentDate > cashAsOf)
@@ -453,8 +496,10 @@ export async function buildDashboard(
     "cash",
     "receivable",
   ];
+  // Largest first; each class keeps its own color whatever its place.
   const allocation = order
     .filter((k) => (byKey.get(k) ?? 0) > 0)
+    .sort((a, b) => byKey.get(b)! - byKey.get(a)!)
     .map((k) => ({
       key: k,
       label: ALLOCATION_LABELS[k],
@@ -518,7 +563,8 @@ export async function buildDashboard(
     accounts,
     account: account ?? null,
     monthly,
-    periods,
+    positionExtras,
+    periods: withCashAndReceivables(periods, cash, receivablesTotal),
     notes,
   };
 }

@@ -275,10 +275,17 @@ export async function refreshCvmAction(): Promise<ActionState> {
     const r = await refreshCvm(db, dateInZone(new Date(), "America/Sao_Paulo"), {
       deadline: Date.now() + 200_000,
     });
-    const lines = r.done.map(
-      (d) =>
-        `${d.kind} ${d.year}: ${d.status === "ok" ? `${d.filings} balanços` : d.status}${d.message ? ` (${d.message})` : ""}`,
-    );
+    const lines = [
+      r.sectors.status === "loaded"
+        ? `Setores (cadastro da CVM): ${r.sectors.companies} empresas`
+        : r.sectors.status === "error"
+          ? `Setores (cadastro da CVM): erro (${r.sectors.message})`
+          : "Setores: já atualizados neste mês",
+      ...r.done.map(
+        (d) =>
+          `${d.kind} ${d.year}: ${d.status === "ok" ? `${d.filings} balanços` : d.status}${d.message ? ` (${d.message})` : ""}`,
+      ),
+    ];
     return {
       ok: r.done.every((d) => d.status !== "error"),
       message: r.done.length

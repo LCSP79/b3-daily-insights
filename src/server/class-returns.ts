@@ -43,8 +43,12 @@ export interface PeriodTable {
   from: Record<Period, string>;
   classes: ClassReturns[];
   total: Omit<ClassReturns, "key" | "label">;
+  /** Saldo em conta and proventos a receber: value only (see withCashAndReceivables). */
+  extras: { key: "cash" | "receivable"; label: string; value: number }[];
   /** CDI accumulated over each period (fraction), for comparison; null without data. */
   cdi: Record<Period, number | null>;
+  /** The CDI day used for "today" (the latest published). */
+  cdiDay: string | null;
 }
 
 export const classOf = (assetClass: string): ReturnClass =>
@@ -275,6 +279,8 @@ export async function buildClassReturns(
   return {
     from,
     cdi,
+    cdiDay: published.at(-1) ?? null,
+    extras: [],
     classes,
     total: {
       value: classes.reduce((s, c) => s + c.value, 0),
@@ -283,6 +289,39 @@ export async function buildClassReturns(
       year: sumResults(classes.map((c) => c.year)),
       l12m: sumResults(classes.map((c) => c.l12m)),
       vsCost: sumResults(classes.map((c) => c.vsCost)),
+    },
+  };
+}
+
+/**
+ * Adds account cash and proventos receivable so the total matches the
+ * patrimônio. Cash earns nothing here but is money held, so it joins every
+ * period's base (it dilutes the %). Proventos receivable already count as
+ * income in their class on the ex-date: they add to the value only.
+ */
+export function withCashAndReceivables(
+  t: PeriodTable,
+  cash: number,
+  receivable: number,
+): PeriodTable {
+  const extras: PeriodTable["extras"] = [];
+  if (cash > 0.005) extras.push({ key: "cash", label: "Saldo em conta", value: cash });
+  if (receivable > 0.005)
+    extras.push({ key: "receivable", label: "Proventos a receber", value: receivable });
+  const widen = (r: PeriodResult): PeriodResult => {
+    const base = r.base + cash;
+    return { gain: r.gain, base, pct: base > 0.01 ? r.gain / base : null };
+  };
+  return {
+    ...t,
+    extras,
+    total: {
+      value: t.total.value + cash + receivable,
+      day: widen(t.total.day),
+      month: widen(t.total.month),
+      year: widen(t.total.year),
+      l12m: widen(t.total.l12m),
+      vsCost: widen(t.total.vsCost),
     },
   };
 }

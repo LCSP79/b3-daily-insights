@@ -1495,7 +1495,7 @@ table.hero-periods td:last-child {
   font-variant-numeric: tabular-nums;
 }
 
-.opp-years span {
+.opp-years > div > span {
   font-size: 0.6875rem;
   color: var(--muted);
 }
@@ -1503,4 +1503,235 @@ table.hero-periods td:last-child {
 .opp-years strong {
   font-size: 0.8125rem;
   font-weight: 600;
+}
+
+.hero-notes {
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+table.period-returns tr.extra th,
+table.period-returns tr.extra td {
+  color: var(--muted);
+}
+
+/* ---------- Painel positions: phone cards ---------- */
+.pos-cards {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .scroll-x:has(table.pos-table) {
+    display: none;
+  }
+
+  .pos-cards {
+    display: grid;
+    gap: 0.625rem;
+  }
+}
+
+.pos-value {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-value small {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.pos-group {
+  background: color-mix(in srgb, var(--border) 25%, var(--surface));
+}
+
+button.pos-group-head {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+button.pos-group-head:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.pos-group-title {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.pos-anchors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+}
+
+.pos-anchors dt {
+  font-size: 0.6875rem;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.pos-anchors dd {
+  margin: 0.125rem 0 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.pos-anchors .anchor-gap {
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.pos-strip {
+  grid-template-columns: repeat(4, 1fr);
+  margin: 0.625rem 0 0.25rem;
+}
+
+.anchor-gap {
+  font-size: 0.75rem;
+}
+
+.pos-cards > *,
+.opp-cards > * {
+  min-width: 0;
+}
+
+.pos-cards .opp-kpis,
+.opp-cards .opp-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pos-cards .opp-kpis dd:not(.opp-hint) {
+  font-size: 1.0625rem;
+  white-space: nowrap;
+}
+
+.pos-cards .opp-head .opp-id {
+  flex: 1 1 auto;
+}
+
+.pos-cards .opp-name {
+  white-space: normal;
+}
+
+.pos-cards .opp-kpis {
+  column-gap: 0.75rem;
+}
+
+.pos-cards .opp-kpis dd:not(.opp-hint) {
+  font-size: 1rem;
+}
+
+/* Oportunidades card: six short-term returns as a 3 × 2 grid of boxes. */
+.opp-returns {
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0.25rem 0 0.375rem;
+}
+
+/* Peer comparison under multiples and health figures. */
+.bench-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3125rem;
+}
+
+.bench-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--viz-ink-2, var(--muted));
+  transform: translateY(-0.0625rem);
+}
+
+.bench-value.good .bench-dot {
+  background: var(--s6);
+}
+
+.bench-value.mid .bench-dot {
+  background: var(--warning);
+}
+
+.bench-value.bad .bench-dot {
+  background: var(--critical);
+}
+
+.bench {
+  display: block;
+  font-size: 0.6875rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.opp-grid dd .bench {
+  text-align: right;
+}
+
+.bench-legend {
+  margin: 0 0 0.25rem;
+  font-size: 0.6875rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: baseline;
+}
+
+ul.health-rules {
+  list-style: none;
+  margin: 0.375rem 0 0;
+  padding: 0;
+  font-size: 0.75rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+ul.health-rules li {
+  display: flex;
+  gap: 0.375rem;
+  color: var(--text, inherit);
+}
+
+ul.health-rules li > span:first-child {
+  font-weight: 700;
+  width: 0.75rem;
+  flex: none;
+}
+
+ul.health-rules li.rule-ok > span:first-child {
+  color: var(--good-text);
+}
+
+ul.health-rules li.rule-no > span:first-child {
+  color: var(--critical);
+}
+
+.bench-note {
+  font-size: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
 }

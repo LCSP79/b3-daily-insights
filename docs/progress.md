@@ -106,3 +106,7 @@ Still open: email improvements (next), FII P/VP from the CVM monthly fund report
 ### Painel for the phone (06/12/2026)
 
 The Painel now opens with the patrimônio and how it moved today, in the month and in the year. Below it, a small table shows the same for each kind of asset (ações, FIIs, ETFs, cripto and renda fixa), in reais and in %, without counting new money put in as gain. The day's insights come right after, with the biggest rises and falls of the day.
+
+### Second round on the Painel and Oportunidades (06/12/2026)
+
+The Painel's class table now adds up to the patrimônio, and the patrimônio box compares each period with the CDI in percentage points. Each position on the phone is a card that shows what it is worth, how it did against the average price (with and without proventos), the Bazin and Graham prices for stocks, and how the asset moved this day, month and year. Renda fixa shows the days to maturity. In Oportunidades, each multiple now shows the sector's and the market's median with a green, amber or red dot, so it is clear whether a number is good.

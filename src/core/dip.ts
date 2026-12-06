@@ -40,10 +40,15 @@ export interface DipMetrics {
   /** Stocks: multiples and health figures from CVM filings; null when not loaded. */
   fund: DipFundamentals | null;
   dividendYield12m: number | null;
+  /** Total returns (adjusted for proventos and splits). */
+  return1d?: number | null;
+  return1w?: number | null;
+  return1m?: number | null;
   return3m: number | null;
   return6m: number | null;
   returnYtd: number | null;
   return12m: number | null;
+  return24m?: number | null;
 }
 
 export interface DipFundamentals {
@@ -397,4 +402,76 @@ export function magicFormulaRanks(
   const score = (t: string) => byEv.indexOf(t) + byRoe.indexOf(t);
   const ordered = [...ok].sort((a, b) => score(a.ticker) - score(b.ticker) || a.evEbit - b.evEbit);
   return new Map(ordered.map((i, k) => [i.ticker, k + 1]));
+}
+
+/**
+ * Multiples and health figures compared with peers. Lower is better for
+ * the multiples and the debt; higher for ROE and margin.
+ */
+export const BENCH_METRICS = {
+  pl: "lower",
+  pvp: "lower",
+  evEbitda: "lower",
+  evEbit: "lower",
+  netDebtEbitda: "lower",
+  roe: "higher",
+  netMargin: "higher",
+} as const;
+export type BenchKey = keyof typeof BENCH_METRICS;
+/** Multiples that mean nothing when zero or negative (losses, negative equity). */
+const POSITIVE_ONLY = new Set<BenchKey>(["pl", "pvp", "evEbitda", "evEbit"]);
+
+export interface Benchmarks {
+  /** Median over every company examined (one per company, not per ticker). */
+  market: Record<BenchKey, number | null>;
+  /** Median per CVM sector, when it has at least `minPeers` companies with the figure. */
+  bySector: Record<string, Record<BenchKey, number | null>>;
+  minPeers: number;
+}
+
+const median = (xs: number[]) => {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+};
+
+export function benchmarks(
+  companies: readonly { sector: string | null; values: Partial<Record<BenchKey, number | null>> }[],
+  minPeers = 4,
+): Benchmarks {
+  const keys = Object.keys(BENCH_METRICS) as BenchKey[];
+  const usable = (k: BenchKey, v: number | null | undefined): v is number =>
+    v !== null && v !== undefined && Number.isFinite(v) && (!POSITIVE_ONLY.has(k) || v > 0);
+  const medOf = (list: typeof companies) => {
+    const out = {} as Record<BenchKey, number | null>;
+    for (const k of keys) {
+      const xs = list.map((c) => c.values[k]).filter((v): v is number => usable(k, v));
+      out[k] = xs.length >= (list === companies ? 1 : minPeers) ? median(xs) : null;
+    }
+    return out;
+  };
+  const bySector: Record<string, Record<BenchKey, number | null>> = {};
+  for (const sector of new Set(companies.map((c) => c.sector).filter(Boolean) as string[]))
+    bySector[sector] = medOf(companies.filter((c) => c.sector === sector));
+  return { market: medOf(companies), bySector, minPeers };
+}
+
+/**
+ * Green when better than every reference available, red when worse than
+ * all, amber in between; null without a value or references. A multiple at
+ * or below zero is red (losses or negative equity).
+ */
+export function benchVerdict(
+  key: BenchKey,
+  value: number | null,
+  refs: readonly (number | null)[],
+): "good" | "mid" | "bad" | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  if (POSITIVE_ONLY.has(key) && value <= 0) return "bad";
+  const rs = refs.filter((r): r is number => r !== null);
+  if (rs.length === 0) return null;
+  const better = (r: number) => (BENCH_METRICS[key] === "lower" ? value < r : value > r);
+  const wins = rs.filter(better).length;
+  return wins === rs.length ? "good" : wins === 0 ? "bad" : "mid";
 }

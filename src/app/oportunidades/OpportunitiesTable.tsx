@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MobileSort } from "@/components/MobileSort";
 import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
+import { benchVerdict, BENCH_METRICS, type BenchKey, type Benchmarks } from "@/core/dip";
 
 export interface OpportunityRow {
   ticker: string;
@@ -22,10 +23,14 @@ export interface OpportunityRow {
   /** Stocks: years of 5; FIIs: months of 12. */
   regularity: { count: number; of: number } | null;
   avgVolume20d: number | null;
+  return1d: number | null;
+  return1w: number | null;
+  return1m: number | null;
   return3m: number | null;
   return6m: number | null;
   returnYtd: number | null;
   return12m: number | null;
+  return24m: number | null;
   /** Why it is not on the list (holdings only). */
   why: string[];
   /** DY per year, aligned with the table's dyYears. */
@@ -47,6 +52,10 @@ export interface OpportunityRow {
   evEbit: number | null;
   /** Position in Greenblatt's magic formula among the examined stocks. */
   magic: { rank: number; of: number } | null;
+  /** Sector of activity (CVM register), for the peer comparison. */
+  sector: string | null;
+  /** Each health rule: passed, failed or without data. */
+  healthRules: { label: string; ok: boolean | null }[];
   /** Health rules passed of those with data; null without statements. */
   health: { passed: number; total: number; dtRefer: string } | null;
 }
@@ -131,7 +140,7 @@ const BASE_COLUMNS: Column[] = [
     key: "vsBenchmark",
     label: "vs BOVA11",
     title:
-      "Queda menos a do BOVA11 no mesmo período. Bem pior (−10 p.p.) = problema mais da empresa que do mercado",
+      "Queda da ação menos a do BOVA11 (Ibovespa) no mesmo período. 10 p.p. ou mais pior: o motivo provavelmente é da própria empresa (resultado, setor, notícia), não do mercado. Vale pesquisar antes de comprar",
     numeric: true,
     value: (r) => r.vsBenchmark,
     render: (r) =>
@@ -142,7 +151,7 @@ const BASE_COLUMNS: Column[] = [
           {pp(r.vsBenchmark)}
           {r.specificFall ? (
             <div>
-              <span className="status warn">da empresa</span>
+              <span className="status warn">mais que o mercado</span>
             </div>
           ) : null}
         </>
@@ -186,6 +195,27 @@ const BASE_COLUMNS: Column[] = [
     render: (r) => (r.avgVolume20d === null ? "—" : volume(r.avgVolume20d)),
   },
   {
+    key: "return1d",
+    label: "1 dia",
+    numeric: true,
+    value: (r) => r.return1d,
+    render: (r) => signed(r.return1d),
+  },
+  {
+    key: "return1w",
+    label: "1 semana",
+    numeric: true,
+    value: (r) => r.return1w,
+    render: (r) => signed(r.return1w),
+  },
+  {
+    key: "return1m",
+    label: "1 mês",
+    numeric: true,
+    value: (r) => r.return1m,
+    render: (r) => signed(r.return1m),
+  },
+  {
     key: "return3m",
     label: "3 meses",
     numeric: true,
@@ -212,6 +242,13 @@ const BASE_COLUMNS: Column[] = [
     numeric: true,
     value: (r) => r.return12m,
     render: (r) => signed(r.return12m),
+  },
+  {
+    key: "return24m",
+    label: "24 meses",
+    numeric: true,
+    value: (r) => r.return24m,
+    render: (r) => signed(r.return24m),
   },
   {
     key: "pl",
@@ -299,7 +336,18 @@ const BASE_COLUMNS: Column[] = [
 ];
 
 /** Base columns plus one DY column per year, right after "DY 12m". */
-function buildColumns(dyYears: number[]): Column[] {
+const VERDICT_TEXT = {
+  good: "melhor que o setor e o mercado",
+  mid: "entre o setor e o mercado",
+  bad: "pior que o setor e o mercado",
+} as const;
+
+/** A median in the same format as the figure it sits under. */
+function fmtBench(k: BenchKey, v: number) {
+  return k === "roe" || k === "netMargin" ? formatPct(v) : k === "pvp" ? x2(v) : x1(v);
+}
+
+function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
   const thisYear = dyYears.at(-1);
   const years: Column[] = dyYears.map((y, i) => ({
     key: `dy-${y}`,
@@ -384,7 +432,45 @@ function buildColumns(dyYears: number[]): Column[] {
       render: (r) => (r.magic ? `${r.magic.rank}º de ${r.magic.of}` : "—"),
     },
   ];
-  const all = new Map([...BASE_COLUMNS, ...years, ...bazin, ...methods].map((c) => [c.key, c]));
+  // Multiples and health figures: a dot and the sector and market medians below.
+  const withPeers = (c: Column): Column =>
+    bench && c.key in BENCH_METRICS
+      ? {
+          ...c,
+          render: (r) => {
+            const k = c.key as BenchKey;
+            const v = c.value(r);
+            const num = typeof v === "number" ? v : null;
+            const sec = r.sector ? (bench.bySector[r.sector]?.[k] ?? null) : null;
+            const mkt = bench.market[k];
+            if (num === null) return c.render(r);
+            const verdict = benchVerdict(k, num, [sec, mkt]);
+            const fmt = (x: number) => fmtBench(k, x);
+            return (
+              <>
+                <span className={`bench-value ${verdict ?? ""}`}>
+                  {verdict ? <span className="bench-dot" aria-hidden="true" /> : null}
+                  {c.render(r)}
+                </span>
+                {sec !== null || mkt !== null ? (
+                  <span className="bench">
+                    {[
+                      sec !== null ? `setor ${fmt(sec)}` : null,
+                      mkt !== null ? `mercado ${fmt(mkt)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                ) : null}
+                {verdict ? <span className="sr-only">{VERDICT_TEXT[verdict]}</span> : null}
+              </>
+            );
+          },
+        }
+      : c;
+  const all = new Map(
+    [...BASE_COLUMNS, ...years, ...bazin, ...methods].map((c) => [c.key, withPeers(c)]),
+  );
   // Default order follows the analysis: who it is → price against the ceiling
   // → how far it fell → dividends → multiples → health → liquidity → verdict.
   const order: [ColumnGroup, string[]][] = [
@@ -396,10 +482,14 @@ function buildColumns(dyYears: number[]): Column[] {
         "drawdown52w",
         "vsBenchmark",
         "newLowLast5",
+        "return1d",
+        "return1w",
+        "return1m",
         "return3m",
         "return6m",
         "returnYtd",
         "return12m",
+        "return24m",
       ],
     ],
     ["Dividendos", ["dividendYield12m", "dyAvg5", "regularity", ...years.map((c) => c.key)]],
@@ -528,6 +618,7 @@ export function OpportunitiesTable({
   dyYears,
   storageKey,
   defaultHidden = [],
+  benchmarks,
 }: {
   hits: OpportunityRow[];
   held: OpportunityRow[];
@@ -536,8 +627,10 @@ export function OpportunitiesTable({
   storageKey: string;
   /** Columns hidden until the owner chooses otherwise. */
   defaultHidden?: string[];
+  /** Sector and market medians for the multiples and health figures (stocks). */
+  benchmarks?: Benchmarks;
 }) {
-  const COLUMNS = useMemo(() => buildColumns(dyYears), [dyYears]);
+  const COLUMNS = useMemo(() => buildColumns(dyYears, benchmarks), [dyYears, benchmarks]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "rank", dir: 1 });
   const [kinds, setKinds] = useState<string[]>([]);
   const fallback = JSON.stringify({ hidden: defaultHidden, order: [] });
@@ -759,6 +852,14 @@ export function OpportunitiesTable({
           </tbody>
         </table>
       </div>
+      {benchmarks ? (
+        <p className="muted bench-note">
+          Múltiplos e saúde: embaixo de cada número, a mediana do setor (cadastro da CVM, com pelo
+          menos {benchmarks.minPeers} empresas) e a do mercado (todas as ações analisadas, uma vez
+          por empresa). Ponto verde: melhor que as duas; amarelo: entre elas; vermelho: pior que as
+          duas. P/L, P/VP e EV negativos (prejuízo) contam como pior.
+        </p>
+      ) : null}
       <div className="opp-cards">
         {top.length === 0 ? (
           <p className="muted">
@@ -778,6 +879,16 @@ export function OpportunitiesTable({
     </>
   );
 }
+
+/** Short-term returns shown as a strip of boxes in the card (the rest stay in the list). */
+const STRIP_LABELS: Record<string, string> = {
+  return1d: "1 dia",
+  return1w: "1 semana",
+  return1m: "1 mês",
+  return3m: "3 meses",
+  return6m: "6 meses",
+  returnYtd: "No ano",
+};
 
 /** Keys shown in the card's header and summary, so the details skip them. */
 const CARD_SUMMARY = new Set(["ticker", "rank", "name", "kind", "close", "why", "health"]);
@@ -823,7 +934,14 @@ function OppCard({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
       tone: r.health.passed === r.health.total ? "ok" : "warn",
     });
   else if (stock) flags.push({ text: "Sem balanço", tone: "warn" });
-  if (r.specificFall) flags.push({ text: "Queda da empresa, não do mercado", tone: "warn" });
+  if (r.specificFall)
+    flags.push({
+      text:
+        r.vsBenchmark !== null
+          ? `Caiu ${mi.format(Math.abs(r.vsBenchmark) * 100)} p.p. a mais que o Ibovespa: veja o motivo`
+          : "Caiu bem mais que o Ibovespa: veja o motivo",
+      tone: "warn",
+    });
   if (r.newLowLast5) flags.push({ text: "Nova mínima esta semana", tone: "warn" });
 
   // The rest, grouped by subject in the order of the table's columns.
@@ -885,9 +1003,39 @@ function OppCard({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
           {groups.map((g) => (
             <section key={g.group}>
               <h4>{g.group}</h4>
+              {g.group === "Múltiplos" && g.cols.some((c) => c.key in BENCH_METRICS) ? (
+                <p className="bench-legend">
+                  <span className="bench-value good">
+                    <span className="bench-dot" />
+                    melhor
+                  </span>{" "}
+                  <span className="bench-value mid">
+                    <span className="bench-dot" />
+                    entre
+                  </span>{" "}
+                  <span className="bench-value bad">
+                    <span className="bench-dot" />
+                    pior
+                  </span>{" "}
+                  que a mediana do setor e do mercado
+                  {r.sector ? ` (setor: ${r.sector})` : ""}
+                </p>
+              ) : null}
+              {g.cols.some((c) => STRIP_LABELS[c.key]) ? (
+                <div className="opp-years opp-returns" aria-label="Variação do preço">
+                  {g.cols
+                    .filter((c) => STRIP_LABELS[c.key])
+                    .map((c) => (
+                      <div key={c.key} title={c.title}>
+                        <span>{STRIP_LABELS[c.key]}</span>
+                        <strong>{c.render(r)}</strong>
+                      </div>
+                    ))}
+                </div>
+              ) : null}
               <dl className="opp-grid">
                 {g.cols
-                  .filter((c) => !c.key.startsWith("dy-"))
+                  .filter((c) => !c.key.startsWith("dy-") && !STRIP_LABELS[c.key])
                   .map((c) => (
                     <div key={c.key} title={c.title}>
                       <dt>{c.label}</dt>
@@ -895,6 +1043,19 @@ function OppCard({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
                     </div>
                   ))}
               </dl>
+              {g.group === "Saúde" && r.healthRules.length ? (
+                <ul className="health-rules">
+                  {r.healthRules.map((h) => (
+                    <li key={h.label} className={h.ok === null ? "" : h.ok ? "rule-ok" : "rule-no"}>
+                      <span aria-hidden="true">{h.ok === null ? "–" : h.ok ? "✓" : "✗"}</span>
+                      <span className="sr-only">
+                        {h.ok === null ? "sem dados" : h.ok ? "cumpre" : "não cumpre"}:
+                      </span>{" "}
+                      {h.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               {g.cols.some((c) => c.key.startsWith("dy-")) ? (
                 <div className="opp-years" aria-label="Dividend yield por ano">
                   {g.cols

@@ -26,6 +26,8 @@ interface Props {
   pinnedTop?: SortRow[];
   pinnedBottom?: SortRow[];
   className?: string;
+  /** Initial order (column index, 1 = ascending); rows as given when absent. */
+  defaultSort?: { col: number; dir: 1 | -1 };
 }
 
 /** A table whose columns sort on click (again to reverse). Rows render as given. */
@@ -35,8 +37,9 @@ export function SortableTable({
   pinnedTop = [],
   pinnedBottom = [],
   className,
+  defaultSort,
 }: Props) {
-  const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
+  const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(defaultSort ?? null);
 
   const sorted = useMemo(() => {
     if (!sort) return rows;

@@ -233,3 +233,35 @@ describe("Greenblatt's magic formula", () => {
     expect(r.has("BANK")).toBe(false);
   });
 });
+
+describe("benchmarks against sector and market", () => {
+  it("takes medians per sector (with enough peers) and over everyone", async () => {
+    const { benchmarks } = await import("@/core/dip");
+    const c = (sector: string, pl: number | null, roe: number) => ({ sector, values: { pl, roe } });
+    const b = benchmarks(
+      [
+        c("Bancos", 6, 0.18),
+        c("Bancos", 8, 0.2),
+        c("Bancos", 5, 0.15),
+        c("Bancos", 7, 0.1),
+        c("Varejo", 20, 0.1),
+        c("Varejo", -3, 0.05),
+      ],
+      4,
+    );
+    expect(b.bySector.Bancos!.pl).toBe(6.5);
+    expect(b.bySector.Varejo!.pl).toBeNull(); // 2 companies: too few
+    expect(b.market.pl).toBe(7); // the negative P/L is left out
+    expect(b.market.roe).toBeCloseTo(0.125, 9);
+  });
+
+  it("calls a figure good, middling or bad against the references", async () => {
+    const { benchVerdict } = await import("@/core/dip");
+    expect(benchVerdict("pl", 5, [6, 9])).toBe("good");
+    expect(benchVerdict("pl", 7, [6, 9])).toBe("mid");
+    expect(benchVerdict("pl", 12, [6, 9])).toBe("bad");
+    expect(benchVerdict("pl", -2, [6, 9])).toBe("bad");
+    expect(benchVerdict("roe", 0.2, [0.15, null])).toBe("good");
+    expect(benchVerdict("roe", 0.2, [null, null])).toBeNull();
+  });
+});

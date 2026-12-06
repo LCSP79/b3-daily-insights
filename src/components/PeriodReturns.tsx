@@ -22,6 +22,15 @@ export function moneyShort(v: number) {
   return `${v > 0 ? "+" : "−"}${body}`;
 }
 
+/** Difference in percentage points, e.g. "−2,89 p.p.". */
+export function ppShort(v: number | null) {
+  if (v === null) return "—";
+  const body = clean(pp2.format(Math.abs(v) * 100));
+  if (Math.abs(v) < 0.00005) return "0,00 p.p.";
+  return `${v > 0 ? "+" : "−"}${body} p.p.`;
+}
+const pp2 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export function pctShort(v: number | null) {
   if (v === null) return "—";
   if (Math.abs(v) < 0.00005) return clean(pct.format(0));
@@ -93,6 +102,19 @@ export function PeriodReturns({ table, session }: { table: PeriodTable; session:
               </th>
               {heads.map(([k]) => (
                 <Cell key={k} r={r[k]} />
+              ))}
+            </tr>
+          ))}
+          {table.extras.map((x) => (
+            <tr key={x.key} className="extra">
+              <th scope="row">
+                {x.label}
+                <span className="pr-value">{clean(brl0.format(x.value))}</span>
+              </th>
+              {heads.map(([k]) => (
+                <td key={k} className="n muted">
+                  —
+                </td>
               ))}
             </tr>
           ))}

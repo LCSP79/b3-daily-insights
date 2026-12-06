@@ -363,6 +363,7 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       d.holdings.total.pnl + d.holdings.rows.reduce((s, r) => s + r.incomeReceived, 0),
       2,
     );
+    expect(d.periods.total.value).toBeCloseTo(d.total, 2); // matches the patrimônio
     const rf = d.periods.classes.find((c) => c.key === "fixed_income")!;
     expect(rf.value).toBeCloseTo(d.fixedIncomeTotal, 2);
     expect(rf.day.gain).toBeCloseTo(
@@ -389,6 +390,8 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     // The fixture DB has no BBAS3 session within the year before 03/12/2026,
     // so every window lacks a starting price: null, never a made-up 0%.
     expect(p.get("BBAS3")).toEqual({
+      return1d: expect.closeTo(16.35 / 16 - 1, 9), // 03/12 → 04/12
+      returnMtd: null,
       return3m: null,
       return6m: null,
       returnYtd: null,
