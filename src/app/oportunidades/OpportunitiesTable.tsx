@@ -202,6 +202,8 @@ export function OpportunitiesTable({
   // Quick filters: price under the Bazin ceiling; minimum years with proventos (of 5).
   const [underBazin, setUnderBazin] = useState(false);
   const [minPaid, setMinPaid] = useState(0);
+  // Minimum health rules passed (of 5).
+  const [minHealth, setMinHealth] = useState(0);
   // Which rows: everything, only the buy list, or only what the owner holds.
   const [show, setShow] = useState<"all" | "held" | "notHeld">("all");
   const fallback = JSON.stringify({ hidden: defaultHidden, order: [] });
@@ -309,8 +311,9 @@ export function OpportunitiesTable({
     () => (r: OpportunityRow) =>
       (kinds.length === 0 || kinds.includes(r.kind)) &&
       (!underBazin || (r.bazinCeiling !== null && r.close > 0 && r.bazinCeiling > r.close)) &&
-      (minPaid === 0 || (r.regularity?.of === 5 && r.regularity.count >= minPaid)),
-    [kinds, underBazin, minPaid],
+      (minPaid === 0 || (r.regularity?.of === 5 && r.regularity.count >= minPaid)) &&
+      (minHealth === 0 || (r.health !== null && r.health.passed >= minHealth)),
+    [kinds, underBazin, minPaid, minHealth],
   );
   const hits = useMemo(
     () =>
@@ -325,6 +328,7 @@ export function OpportunitiesTable({
   );
   const hasBazin = [...listed, ...heldAll].some((r) => r.bazinCeiling !== null);
   const hasYears = [...listed, ...heldAll].some((r) => r.regularity?.of === 5);
+  const hasHealth = [...listed, ...heldAll].some((r) => r.health !== null);
 
   const col = COLUMNS.find((c) => c.key === sort.key) ?? null;
   const top = useMemo(() => sortRows(hits, col, sort.dir), [hits, col, sort.dir]);
@@ -391,6 +395,19 @@ export function OpportunitiesTable({
           <label className="quick-filter">
             Regularidade{" "}
             <select value={minPaid} onChange={(e) => setMinPaid(Number(e.target.value))}>
+              <option value={0}>qualquer</option>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n}/5 ou mais
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {hasHealth ? (
+          <label className="quick-filter">
+            Saúde{" "}
+            <select value={minHealth} onChange={(e) => setMinHealth(Number(e.target.value))}>
               <option value={0}>qualquer</option>
               {[1, 2, 3, 4, 5].map((n) => (
                 <option key={n} value={n}>
