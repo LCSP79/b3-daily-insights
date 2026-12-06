@@ -104,3 +104,13 @@ Owner's choice: stocks must trade below Décio Bazin's ceiling price (average ca
 - **Fórmula Mágica** (Greenblatt): rank by lowest EV/EBIT plus rank by highest ROE (ROE stands in for ROIC, as Investidor10 and QuantBrasil do), across every stock the screen examined. Shown as "Nº de N".
 - None of them changes the approved rules or the score; they are extra columns to help the owner judge.
 - The default column order is grouped: Ativo, Preço, Queda, Dividendos, Múltiplos, Saúde, Liquidez, Resultado, with a section row above the titles. A layout the owner saved keeps its order; "Restaurar padrão" applies the new one.
+
+## Painel: result by asset class (day, month, year)
+
+- The top of the Painel shows, for each class (Ações, FIIs, ETFs, Cripto, Renda fixa) and for the total, the result today, in the month so far and in the year so far, in R$ and %.
+- Purchases, sales and new applications are not gain: result = value at the end − value at the start − money put in + proventos. The % divides by the start value plus the money put in, weighted by how long it stayed invested (Modified Dietz), so a purchase in the middle of the month does not inflate it.
+- Proventos count in the period of their ex-date (the day after the data-com), which is when the price drops.
+- Start values: previous session's close, last day of the previous month, last day of the previous year (last close on or before, for holidays and crypto).
+- Renda fixa: each lot's value (XP's figure moved by the CDI). "Today" uses the latest published CDI day, as in the Renda fixa table, because the CDI comes out the next morning.
+- Cash and proventos receivable are left out of this table; the hero still shows the full patrimônio.
+- Insights do dia moved up, next to it, with the three largest rises and falls of the day.

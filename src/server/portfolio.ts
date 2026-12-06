@@ -12,6 +12,7 @@ import { audPerBrl, focusRatePath, OWNER_PLAN, project, reserveMonths } from "@/
 import type { DailyPosition } from "@/core/report";
 import type { Insight } from "@/core/insights";
 import { fetchCdi, fetchFocusSelic, fetchPtaxAud, type FetchOptions, type FocusSelic } from "./bcb";
+import { buildClassReturns, type PeriodTable } from "./class-returns";
 import { buildHoldings, type Receivable, type UpcomingDistribution } from "./jobs";
 import {
   ensureSchema,
@@ -287,6 +288,8 @@ export interface Dashboard {
   accounts: string[];
   account: string | null;
   monthly: MonthPoint[];
+  /** Day, month and year result per asset class. */
+  periods: PeriodTable;
   notes: string[];
 }
 
@@ -329,11 +332,12 @@ export async function buildDashboard(
     session,
     cdi,
   ).reduce((sum, v) => sum + v.value, 0);
-  const [holdingsView, allFlows, valuations, audDoc] = await Promise.all([
+  const [holdingsView, allFlows, valuations, audDoc, periods] = await Promise.all([
     buildHoldings(db, session, { account, cashAsOf, otherAssetsValue }),
     loadCashFlows(db),
     loadValuations(db),
     latestAud(db, session),
+    buildClassReturns(db, session, { account, lots: allLots, cdi }),
   ]);
   const notes: string[] = [];
   const accounts = [
@@ -514,6 +518,7 @@ export async function buildDashboard(
     accounts,
     account: account ?? null,
     monthly,
+    periods,
     notes,
   };
 }
