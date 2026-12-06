@@ -137,7 +137,9 @@ export function AssetCard(props: {
           label: "DY 12m",
           value: r.dividendYield12m === null ? "—" : formatPct(r.dividendYield12m),
           hint:
-            stock && avgYield !== null ? `média 5 anos ${formatPct(avgYield)}` : "do preço de hoje",
+            stock && avgYield !== null
+              ? `média 60 meses ${formatPct(avgYield)}`
+              : "do preço de hoje",
         },
       ]
     : [];

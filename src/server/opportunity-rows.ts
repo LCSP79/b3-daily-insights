@@ -26,6 +26,7 @@ export function toRow(
     kind: m.kind,
     close: m.close,
     rank,
+    score: x.score,
     held: x.held,
     drawdown52w: m.drawdown52w,
     vsBenchmark:
@@ -81,6 +82,7 @@ export function toRow(
     rules: DIP_RULES.filter((r) => r.kinds.includes(m.kind)).map((r) => {
       const i = x.failedIds.indexOf(r.id);
       return {
+        id: r.id,
         label: r.label,
         ok: x.missingIds.includes(r.id) ? null : i < 0,
         why: i >= 0 ? x.failed[i] : undefined,

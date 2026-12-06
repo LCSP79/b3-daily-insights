@@ -33,8 +33,8 @@ export interface DipMetrics {
   /** FIIs: last rendimento ÷ average of the last 12 months (1 = no cut). */
   lastVsAverage: number | null;
   /**
-   * Stocks: Bazin ceiling price (average cash per share of the last 5 closed
-   * years ÷ 6%), in today's share basis. Null without the long history.
+   * Stocks: Bazin ceiling price (average yearly cash per share over the last
+   * 60 months ÷ 6%), in today's share basis. Null without the long history.
    */
   bazinCeiling: number | null;
   /** Stocks: multiples and health figures from CVM filings; null when not loaded. */
@@ -156,7 +156,8 @@ export const DIP_RULES: DipRule[] = [
   {
     id: "below-bazin",
     kinds: STOCKS,
-    label: "Preço abaixo do preço teto de Bazin (média de proventos de 5 anos ÷ 6%)",
+    label:
+      "Preço abaixo do preço teto de Bazin (média anual de proventos dos últimos 60 meses ÷ 6%)",
     test: (m) => (m.bazinCeiling === null ? null : m.close < m.bazinCeiling),
     why: (m) => `preço ${pct(m.close / (m.bazinCeiling ?? m.close) - 1)} acima do teto de Bazin`,
   },
@@ -355,9 +356,9 @@ export interface HistoryYieldsInput {
   years: readonly number[];
   /** Raw close at the end of each reported year (for the current year: today). */
   yearEnds: readonly ({ date: string; close: number } | null)[];
-  /** Today's close and this year (for the 5 closed years average). */
+  /** Today's close, and today's date (the 60-month average ends here). */
   close: number;
-  thisYear: number;
+  asOf: string;
 }
 
 /**
@@ -373,8 +374,13 @@ export function historyYields(input: HistoryYieldsInput) {
     const y = Number(e.d.slice(0, 4));
     perYear.set(y, (perYear.get(y) ?? 0) + e.v / factorAfter(e.d));
   }
-  const closed = [1, 2, 3, 4, 5].map((k) => perYear.get(input.thisYear - k) ?? 0);
-  const avgCash5 = closed.reduce((a, b) => a + b, 0) / closed.length;
+  // Owner's choice (06/12/2026): the last 60 months up to today, not the last
+  // 5 closed years, so this year's payments count without waiting for January.
+  const from = `${Number(input.asOf.slice(0, 4)) - 5}${input.asOf.slice(4)}`;
+  const sum60 = input.cash
+    .filter((e) => e.d > from && e.d <= input.asOf)
+    .reduce((a, e) => a + e.v / factorAfter(e.d), 0);
+  const avgCash5 = sum60 / 5;
   const dyByYear = input.years.map((y, i) => {
     const end = input.yearEnds[i];
     if (!end || end.close <= 0) return null;
