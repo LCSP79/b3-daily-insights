@@ -351,6 +351,25 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     expect(bn.monthly.find((x) => x.month === "2026-11")!.real).toBe(22_100); // crypto typed on 05/11
     expect(bn.accounts).toEqual(["Binance", "XP"]);
     expect(d.fixedIncome.every((f) => f.dayGain >= 0)).toBe(true);
+    // Result by class: today's market part matches the positions table, renda
+    // fixa matches its own table, and the accounts add up to the whole.
+    const market = d.periods.classes.filter((c) => c.key !== "fixed_income");
+    expect(market.reduce((s, c) => s + c.day.gain, 0)).toBeCloseTo(
+      d.holdings.total.dayChangeValue!,
+      2,
+    );
+    expect(market.reduce((s, c) => s + c.value, 0)).toBeCloseTo(d.holdings.total.marketValue, 2);
+    const rf = d.periods.classes.find((c) => c.key === "fixed_income")!;
+    expect(rf.value).toBeCloseTo(d.fixedIncomeTotal, 2);
+    expect(rf.day.gain).toBeCloseTo(
+      d.fixedIncome.reduce((s, f) => s + f.dayGain, 0),
+      2,
+    );
+    for (const k of ["day", "month", "year"] as const)
+      expect(xp.periods.total[k].gain + bn.periods.total[k].gain).toBeCloseTo(
+        d.periods.total[k].gain,
+        6,
+      );
     expect(await snapshotValuation(db, d)).toBe(0); // manual snapshot for 04/12 wins
     const p = await buildProjection(db, d);
     expect(p.focusPts!.find((x) => x.month === "2030-12")!.contributed).toBeCloseTo(

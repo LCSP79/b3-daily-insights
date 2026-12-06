@@ -13,6 +13,7 @@ import { HoldingsTable } from "@/components/HoldingsTable";
 import { SortableTable } from "@/components/SortableTable";
 import { monthLabel } from "@/components/chart-utils";
 import { lastClosedMonthLabel } from "@/core/fixed-income";
+import { PeriodReturns, moneyShort, pctShort } from "@/components/PeriodReturns";
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
@@ -58,6 +59,18 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const monthBase = inMonth.reduce((s, f) => s + f.lastMonthBase!, 0);
   const reserveLow = d.reserve && d.reserve.months < RESERVE_ALERT_MONTHS;
   const months = d.monthly;
+  const p = d.periods;
+  const moved = h.rows.filter((r) => r.dayChangePct !== null && !r.stalePrice);
+  const movers = {
+    up: moved
+      .filter((r) => r.dayChangePct! > 0)
+      .sort((a, b) => b.dayChangePct! - a.dayChangePct!)
+      .slice(0, 3),
+    down: moved
+      .filter((r) => r.dayChangePct! < 0)
+      .sort((a, b) => a.dayChangePct! - b.dayChangePct!)
+      .slice(0, 3),
+  };
 
   return (
     <>
@@ -80,26 +93,80 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           </span>
         ) : null}
       </div>
-      <div className="grid kpis">
+      <div className="grid top">
         <div className="tile hero">
           <p className="label">Patrimônio total em {formatDate(d.sessionDate)}</p>
           <p className="value">{formatBRL(d.total)}</p>
-          <p className="sub">
-            {h.total.dayChangeValue === null ? (
-              "Sem cotação do pregão anterior para comparar"
-            ) : (
-              <>
-                No dia (ações, FIIs, ETFs e cripto):{" "}
-                <span className={sign(h.total.dayChangeValue)}>
-                  {formatSignedBRL(h.total.dayChangeValue)}
-                  {h.total.dayChangePct !== null
-                    ? ` (${formatSignedPct(h.total.dayChangePct)})`
-                    : ""}
+          <p className="sub hero-periods">
+            {(
+              [
+                ["Hoje", p.total.day],
+                ["No mês", p.total.month],
+                ["No ano", p.total.year],
+              ] as const
+            ).map(([label, r]) => (
+              <span key={label}>
+                {label}{" "}
+                <span className={sign(r.gain)}>
+                  {moneyShort(r.gain)} ({pctShort(r.pct)})
                 </span>
-              </>
-            )}
+              </span>
+            ))}
           </p>
         </div>
+
+        <section className="card">
+          <h2>
+            Por classe<small>sem contar aportes e vendas</small>
+          </h2>
+          <PeriodReturns table={p} session={d.sessionDate} />
+          <p className="muted fine">
+            Ações, FIIs, ETFs e cripto pelo fechamento, somando os proventos com data-ex no período.
+            Renda fixa pelo valor da XP corrigido pelo CDI. Saldo em conta e proventos a receber
+            ficam fora.
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>Insights do dia</h2>
+          {movers.up.length || movers.down.length ? (
+            <div className="movers">
+              {[movers.up, movers.down].map((list, i) =>
+                list.length ? (
+                  <div key={i}>
+                    <p className="movers-title">{i === 0 ? "Maiores altas" : "Maiores quedas"}</p>
+                    <ul>
+                      {list.map((r) => (
+                        <li key={`${r.account}-${r.ticker}`}>
+                          <Link href={`/ativo/${r.ticker}`}>{r.ticker}</Link>
+                          <span className={sign(r.dayChangePct)}>
+                            {pctShort(r.dayChangePct)}
+                            <small> {moneyShort(r.dayChangeValue ?? 0)}</small>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null,
+              )}
+            </div>
+          ) : null}
+          {d.insights.length ? (
+            <ul className="insights">
+              {d.insights.slice(0, 6).map((i) => (
+                <li key={i.id}>
+                  {i.severity === "attention" ? <span className="status warn">Atenção</span> : null}{" "}
+                  {i.text}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">Nada fora do normal hoje.</p>
+          )}
+        </section>
+      </div>
+
+      <div className="grid kpis">
         <div className="tile">
           <p className="label">Resultado sobre o que você aportou</p>
           <p className={`value ${sign(d.gain)}`}>{formatSignedBRL(d.gain)}</p>
@@ -262,20 +329,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
         </section>
 
         <section className="card">
-          <h2>Insights do dia</h2>
-          {d.insights.length ? (
-            <ul className="insights">
-              {d.insights.slice(0, 8).map((i) => (
-                <li key={i.id}>
-                  {i.severity === "attention" ? <span className="status warn">Atenção</span> : null}{" "}
-                  {i.text}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">Nada fora do normal hoje.</p>
-          )}
-          <h2 style={{ marginTop: "1.25rem" }}>Próximas data-com</h2>
+          <h2>Próximas data-com</h2>
           {d.upcoming.length ? (
             <SortableTable
               columns={[

@@ -102,3 +102,7 @@ What you can see now:
 New data sources: Banco Central (CDI, Australian dollar, Focus), B3's long proventos list (since 2004) and CVM financial statements (DFP/ITR). The daily job keeps them up to date.
 
 Still open: email improvements (next), FII P/VP from the CVM monthly fund report, and whether May's R$ 60.000 replaces or adds to that month's R$ 10.000 (it replaces, for now). Fixed income uses XP's last figure accrued by the CDI, because accruing from the principal came out ~0,6% above XP.
+
+### Painel for the phone (06/12/2026)
+
+The Painel now opens with the patrimônio and how it moved today, in the month and in the year. Below it, a small table shows the same for each kind of asset (ações, FIIs, ETFs, cripto and renda fixa), in reais and in %, without counting new money put in as gain. The day's insights come right after, with the biggest rises and falls of the day.
