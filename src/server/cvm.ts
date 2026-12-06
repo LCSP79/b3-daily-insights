@@ -10,6 +10,7 @@ import {
   type Filing,
 } from "@/core/fundamentals";
 import { getSetting, saveFilings, setSetting } from "./store";
+import { invalidateDipScreen } from "./opportunities";
 
 /**
  * CVM open data: yearly (DFP) and quarterly (ITR) financial statements of
@@ -239,5 +240,7 @@ export async function refreshCvm(
     if (opts.deadline && Date.now() > opts.deadline) break;
     done.push(await loadCvmYear(db, p.kind, p.year, opts));
   }
+  if (done.some((d) => d.status === "ok") || sectors.status === "loaded")
+    await invalidateDipScreen(db);
   return { done, remaining: plan.length - done.length, sectors };
 }

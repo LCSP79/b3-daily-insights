@@ -566,6 +566,8 @@ export interface Performance {
   return1d: number | null;
   /** Since the last close of the previous month (month to date). */
   returnMtd: number | null;
+  return1w: number | null;
+  return1m: number | null;
   return3m: number | null;
   return6m: number | null;
   returnYtd: number | null;
@@ -595,6 +597,8 @@ export async function performanceFor(
     out.set(t, {
       return1d: r(previousTradingDay(sessionDate)),
       returnMtd: r(monthEndBefore(sessionDate)),
+      return1w: r(addDays(sessionDate, -7)),
+      return1m: r(addDays(sessionDate, -30)),
       return3m: r(addDays(sessionDate, -91)),
       return6m: r(addDays(sessionDate, -182)),
       returnYtd: r(yearEnd),

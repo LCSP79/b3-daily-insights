@@ -15,6 +15,7 @@ import { fetchCdi, fetchFocusSelic, fetchPtaxAud, type FetchOptions, type FocusS
 import { stockValuations } from "./opportunities";
 import { targetsFor } from "./targets";
 import type { TargetSummary } from "@/core/targets";
+import type { ReturnsView } from "@/components/AssetCard";
 import { buildClassReturns, withCashAndReceivables, type PeriodTable } from "./class-returns";
 import { buildHoldings, performanceFor, type Receivable, type UpcomingDistribution } from "./jobs";
 import {
@@ -266,8 +267,8 @@ export function summarizeAccounts(
 }
 
 export interface PositionExtra {
-  /** Asset's total return (adjusted for proventos): day, month to date, year, 12 months. */
-  returns: { day: number | null; month: number | null; year: number | null; l12m: number | null };
+  /** Asset's total return (adjusted for proventos), the same six as the cards. */
+  returns: ReturnsView;
   /** Stocks: Bazin ceiling and Graham fair price. */
   bazin: number | null;
   graham: number | null;
@@ -401,10 +402,12 @@ export async function buildDashboard(
     const inc = holdingsView.income12m.get(k) ?? 0;
     positionExtras[k] = {
       returns: {
-        day: pf?.return1d ?? null,
-        month: pf?.returnMtd ?? null,
-        year: pf?.returnYtd ?? null,
-        l12m: pf?.return12m ?? null,
+        d1: pf?.return1d ?? null,
+        w1: pf?.return1w ?? null,
+        m1: pf?.return1m ?? null,
+        m3: pf?.return3m ?? null,
+        ytd: pf?.returnYtd ?? null,
+        m12: pf?.return12m ?? null,
       },
       bazin: v?.bazin ?? null,
       graham: v?.graham ?? null,

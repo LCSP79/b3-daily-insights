@@ -1,0 +1,566 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
+import { benchVerdict, BENCH_METRICS, type BenchKey, type Benchmarks } from "@/core/dip";
+import type { TargetSummary } from "@/core/targets";
+
+/*
+ * The Oportunidades analysis of one asset (OpportunityRow) and the columns
+ * that show it: shared by the Oportunidades table, its cards and the Painel's
+ * position cards.
+ */
+
+export interface OpportunityRow {
+  ticker: string;
+  name: string;
+  kind: string;
+  close: number;
+  /** Position in the screen's ranking (1 = best); null for holdings outside the list. */
+  rank: number | null;
+  held: boolean;
+  drawdown52w: number | null;
+  /** Fall minus BOVA11's over the same window (fraction, negative = worse). */
+  vsBenchmark: number | null;
+  specificFall: boolean;
+  newLowLast5: boolean | null;
+  dividendYield12m: number | null;
+  /** Stocks: years of 5; FIIs: months of 12. */
+  regularity: { count: number; of: number } | null;
+  avgVolume20d: number | null;
+  return1d: number | null;
+  return1w: number | null;
+  return1m: number | null;
+  return3m: number | null;
+  return6m: number | null;
+  returnYtd: number | null;
+  return12m: number | null;
+  return24m: number | null;
+  /** Why it is not on the list (holdings only). */
+  why: string[];
+  /** DY per year, aligned with the table's dyYears. */
+  dyByYear: (number | null)[];
+  /** Average cash per share, last 5 closed years (stocks). */
+  avgCash5: number | null;
+  /** Bazin ceiling price (average ÷ 6%). */
+  bazinCeiling: number | null;
+  /** Multiples and health from CVM filings (stocks). */
+  pl: number | null;
+  pvp: number | null;
+  evEbitda: number | null;
+  roe: number | null;
+  netDebtEbitda: number | null;
+  netMargin: number | null;
+  plAvg5: number | null;
+  /** Graham fair price and EV/EBIT (stocks, CVM statements). */
+  graham: number | null;
+  evEbit: number | null;
+  /** Position in Greenblatt's magic formula among the examined stocks. */
+  magic: { rank: number; of: number } | null;
+  /** The owner's position, when held (units, average price). */
+  position?: { quantity: number; avgCost: number } | null;
+  /** Analysts' target prices found in the news (stocks). */
+  targets: TargetSummary | null;
+  /** Sector of activity (CVM register), for the peer comparison. */
+  sector: string | null;
+  /** Each health rule: passed, failed or without data. */
+  healthRules: { label: string; ok: boolean | null }[];
+  /** Health rules passed of those with data; null without statements. */
+  health: { passed: number; total: number; dtRefer: string } | null;
+}
+
+export interface Column {
+  key: string;
+  label: string;
+  title?: string;
+  numeric: boolean;
+  /** Value used to sort; null always goes last. */
+  value: (r: OpportunityRow) => number | string | null;
+  render: (r: OpportunityRow) => ReactNode;
+  /** First click sorts descending. */
+  desc?: boolean;
+  /** Section of the analysis the column belongs to. */
+  group?: ColumnGroup;
+}
+
+export const mi = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const volume = (v: number) =>
+  v >= 1e9 ? `R$ ${mi.format(v / 1e9)} bi` : `R$ ${mi.format(v / 1e6)} mi`;
+export const sign = (v: number | null) => (v === null || v === 0 ? "" : v > 0 ? "up" : "down");
+export const signed = (v: number | null) =>
+  v === null ? "—" : <span className={sign(v)}>{formatSignedPct(v)}</span>;
+const one = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const two = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const x1 = (v: number) => one.format(v);
+const x2 = (v: number) => two.format(v);
+const pp = (v: number) => `${v > 0 ? "+" : ""}${mi.format(v * 100)} p.p.`;
+
+const BASE_COLUMNS: Column[] = [
+  {
+    key: "ticker",
+    label: "Ativo",
+    numeric: false,
+    value: (r) => r.ticker,
+    render: (r) => (
+      <>
+        <Link href={`/ativo/${r.ticker}`}>{r.ticker}</Link>
+        {r.held && r.rank !== null ? <span className="muted"> · na carteira</span> : null}
+      </>
+    ),
+  },
+  {
+    key: "rank",
+    label: "#",
+    numeric: true,
+    title: "Ordem do filtro",
+    value: (r) => r.rank,
+    render: (r) => r.rank ?? "",
+  },
+  {
+    key: "name",
+    label: "Empresa",
+    numeric: false,
+    value: (r) => r.name || null,
+    render: (r) => r.name || "—",
+  },
+  {
+    key: "kind",
+    label: "Tipo",
+    numeric: false,
+    value: (r) => r.kind,
+    render: (r) => classLabel(r.kind),
+  },
+  {
+    key: "close",
+    label: "Preço",
+    numeric: true,
+    value: (r) => r.close,
+    render: (r) => formatBRL(r.close),
+  },
+  {
+    key: "drawdown52w",
+    label: "Da máxima",
+    title: "Queda desde a máxima de 52 semanas (preço ajustado por proventos)",
+    numeric: true,
+    value: (r) => r.drawdown52w,
+    render: (r) => signed(r.drawdown52w),
+  },
+  {
+    key: "vsBenchmark",
+    label: "vs BOVA11",
+    title:
+      "Queda da ação menos a do BOVA11 (Ibovespa) no mesmo período. 10 p.p. ou mais pior: o motivo provavelmente é da própria empresa (resultado, setor, notícia), não do mercado. Vale pesquisar antes de comprar",
+    numeric: true,
+    value: (r) => r.vsBenchmark,
+    render: (r) =>
+      r.vsBenchmark === null ? (
+        "—"
+      ) : (
+        <>
+          {pp(r.vsBenchmark)}
+          {r.specificFall ? (
+            <div>
+              <span className="status warn">mais que o mercado</span>
+            </div>
+          ) : null}
+        </>
+      ),
+  },
+  {
+    key: "newLowLast5",
+    label: "Freio",
+    title: "Sem nova mínima de 52 semanas nos últimos 5 pregões",
+    numeric: false,
+    value: (r) => (r.newLowLast5 === null ? null : r.newLowLast5 ? "b" : "a"),
+    render: (r) => (r.newLowLast5 === null ? "—" : r.newLowLast5 ? "nova mínima" : "ok"),
+  },
+  {
+    key: "dividendYield12m",
+    label: "DY 12m",
+    numeric: true,
+    desc: true,
+    value: (r) => r.dividendYield12m,
+    render: (r) => (r.dividendYield12m === null ? "—" : formatPct(r.dividendYield12m)),
+  },
+  {
+    key: "regularity",
+    label: "Regularidade",
+    title: "Ações: anos com proventos nos últimos 5. FIIs: meses com rendimento nos últimos 12",
+    numeric: true,
+    desc: true,
+    value: (r) => (r.regularity ? r.regularity.count / r.regularity.of : null),
+    render: (r) =>
+      r.regularity
+        ? `${r.regularity.count}/${r.regularity.of} ${r.regularity.of === 5 ? "anos" : "meses"}`
+        : "—",
+  },
+  {
+    key: "avgVolume20d",
+    label: "Volume/dia",
+    title: "Média dos últimos 20 pregões",
+    numeric: true,
+    desc: true,
+    value: (r) => r.avgVolume20d,
+    render: (r) => (r.avgVolume20d === null ? "—" : volume(r.avgVolume20d)),
+  },
+  {
+    key: "return1d",
+    label: "1 dia",
+    numeric: true,
+    value: (r) => r.return1d,
+    render: (r) => signed(r.return1d),
+  },
+  {
+    key: "return1w",
+    label: "1 semana",
+    numeric: true,
+    value: (r) => r.return1w,
+    render: (r) => signed(r.return1w),
+  },
+  {
+    key: "return1m",
+    label: "1 mês",
+    numeric: true,
+    value: (r) => r.return1m,
+    render: (r) => signed(r.return1m),
+  },
+  {
+    key: "return3m",
+    label: "3 meses",
+    numeric: true,
+    value: (r) => r.return3m,
+    render: (r) => signed(r.return3m),
+  },
+  {
+    key: "return6m",
+    label: "6 meses",
+    numeric: true,
+    value: (r) => r.return6m,
+    render: (r) => signed(r.return6m),
+  },
+  {
+    key: "returnYtd",
+    label: "No ano",
+    numeric: true,
+    value: (r) => r.returnYtd,
+    render: (r) => signed(r.returnYtd),
+  },
+  {
+    key: "return12m",
+    label: "12 meses",
+    numeric: true,
+    value: (r) => r.return12m,
+    render: (r) => signed(r.return12m),
+  },
+  {
+    key: "return24m",
+    label: "24 meses",
+    numeric: true,
+    value: (r) => r.return24m,
+    render: (r) => signed(r.return24m),
+  },
+  {
+    key: "pl",
+    label: "P/L",
+    title: "Preço ÷ lucro por ação dos últimos 12 meses (balanços da CVM)",
+    numeric: true,
+    value: (r) => r.pl,
+    render: (r) => (r.pl === null ? "—" : r.pl < 0 ? "neg." : x1(r.pl)),
+  },
+  {
+    key: "plAvg5",
+    label: "P/L médio 5a",
+    title: "Média do P/L no fim de cada um dos últimos 5 anos (anos com lucro)",
+    numeric: true,
+    value: (r) => r.plAvg5,
+    render: (r) => (r.plAvg5 === null ? "—" : x1(r.plAvg5)),
+  },
+  {
+    key: "pvp",
+    label: "P/VP",
+    title: "Preço ÷ valor patrimonial por ação",
+    numeric: true,
+    value: (r) => r.pvp,
+    render: (r) => (r.pvp === null ? "—" : x2(r.pvp)),
+  },
+  {
+    key: "evEbitda",
+    label: "EV/EBITDA",
+    title:
+      "(Valor de mercado + dívida líquida) ÷ EBITDA dos últimos 12 meses. Não se aplica a bancos e seguradoras",
+    numeric: true,
+    value: (r) => r.evEbitda,
+    render: (r) => (r.evEbitda === null ? "—" : x1(r.evEbitda)),
+  },
+  {
+    key: "roe",
+    label: "ROE",
+    title: "Lucro dos últimos 12 meses ÷ patrimônio líquido",
+    numeric: true,
+    desc: true,
+    value: (r) => r.roe,
+    render: (r) => (r.roe === null ? "—" : formatPct(r.roe)),
+  },
+  {
+    key: "netDebtEbitda",
+    label: "Dív. líq./EBITDA",
+    title: "Dívida líquida ÷ EBITDA dos últimos 12 meses (negativo = caixa líquido)",
+    numeric: true,
+    value: (r) => r.netDebtEbitda,
+    render: (r) => (r.netDebtEbitda === null ? "—" : x1(r.netDebtEbitda)),
+  },
+  {
+    key: "netMargin",
+    label: "Margem líq.",
+    title: "Lucro ÷ receita dos últimos 12 meses",
+    numeric: true,
+    desc: true,
+    value: (r) => r.netMargin,
+    render: (r) => (r.netMargin === null ? "—" : formatPct(r.netMargin)),
+  },
+  {
+    key: "health",
+    label: "Saúde",
+    title:
+      "Regras de saúde cumpridas: lucro, ROE, dívida, margem e P/L contra a própria média (balanços da CVM)",
+    numeric: true,
+    desc: true,
+    value: (r) => (r.health ? r.health.passed / Math.max(1, r.health.total) : null),
+    render: (r) =>
+      r.health ? (
+        <span title={`Balanço de ${r.health.dtRefer.split("-").reverse().join("/")}`}>
+          {r.health.passed}/{r.health.total}
+        </span>
+      ) : (
+        <span className="muted">sem balanço</span>
+      ),
+  },
+  {
+    key: "why",
+    label: "Por que não está na lista",
+    numeric: false,
+    value: (r) => (r.why.length ? r.why.join(", ") : null),
+    render: (r) => (r.why.length ? r.why.join(" · ") : ""),
+  },
+];
+
+/** Base columns plus one DY column per year, right after "DY 12m". */
+const VERDICT_TEXT = {
+  good: "melhor que o setor e o mercado",
+  mid: "entre o setor e o mercado",
+  bad: "pior que o setor e o mercado",
+} as const;
+
+/** A median in the same format as the figure it sits under. */
+function fmtBench(k: BenchKey, v: number) {
+  return k === "roe" || k === "netMargin" ? formatPct(v) : k === "pvp" ? x2(v) : x1(v);
+}
+
+export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
+  const thisYear = dyYears.at(-1);
+  const years: Column[] = dyYears.map((y, i) => ({
+    key: `dy-${y}`,
+    label: y === thisYear ? `DY ${y} (até hoje)` : `DY ${y}`,
+    title:
+      y === thisYear
+        ? "Proventos com data-com neste ano ÷ preço de hoje"
+        : `Proventos com data-com em ${y} ÷ fechamento do último pregão de ${y}`,
+    numeric: true,
+    desc: true,
+    value: (r) => r.dyByYear[i] ?? null,
+    render: (r) => {
+      const v = r.dyByYear[i];
+      return v === null || v === undefined ? "—" : formatPct(v);
+    },
+  }));
+  const bazin: Column[] = [
+    {
+      key: "dyAvg5",
+      label: "DY médio 5a",
+      title: "Média dos proventos por ação dos últimos 5 anos fechados ÷ preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.avgCash5 !== null && r.close > 0 ? r.avgCash5 / r.close : null),
+      render: (r) => (r.avgCash5 !== null && r.close > 0 ? formatPct(r.avgCash5 / r.close) : "—"),
+    },
+    {
+      key: "bazin",
+      label: "Preço teto (Bazin)",
+      title:
+        "Preço em que a média de proventos dos últimos 5 anos renderia 6% ao ano (método Décio Bazin)",
+      numeric: true,
+      desc: true,
+      value: (r) => r.bazinCeiling,
+      render: (r) => (r.bazinCeiling !== null ? formatBRL(r.bazinCeiling) : "—"),
+    },
+    {
+      key: "bazinMargin",
+      label: "Margem p/ teto",
+      title: "Quanto o preço teto está acima (+) ou abaixo (−) do preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.bazinCeiling !== null && r.close > 0 ? r.bazinCeiling / r.close - 1 : null),
+      render: (r) =>
+        signed(r.bazinCeiling !== null && r.close > 0 ? r.bazinCeiling / r.close - 1 : null),
+    },
+  ];
+  const methods: Column[] = [
+    {
+      key: "targetMedian",
+      label: "Alvo das casas",
+      title:
+        "Mediana dos preços-alvo das casas em notícias dos últimos 6 meses (o mais recente de cada casa); o % é o potencial sobre o preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.targets && r.close > 0 ? r.targets.median / r.close - 1 : null),
+      render: (r) =>
+        r.targets ? (
+          <>
+            {formatBRL(r.targets.median)}
+            <span className="bench">
+              {signed(r.close > 0 ? r.targets.median / r.close - 1 : null)} ·{" "}
+              {r.targets.houses.length} {r.targets.houses.length === 1 ? "casa" : "casas"}
+            </span>
+          </>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "graham",
+      label: "Preço justo (Graham)",
+      title: "√(22,5 × lucro por ação × valor patrimonial por ação), método de Benjamin Graham",
+      numeric: true,
+      desc: true,
+      value: (r) => r.graham,
+      render: (r) => (r.graham === null ? "—" : formatBRL(r.graham)),
+    },
+    {
+      key: "grahamUpside",
+      label: "Upside Graham",
+      title: "Quanto o preço justo de Graham está acima (+) ou abaixo (−) do preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.graham !== null && r.close > 0 ? r.graham / r.close - 1 : null),
+      render: (r) => signed(r.graham !== null && r.close > 0 ? r.graham / r.close - 1 : null),
+    },
+    {
+      key: "evEbit",
+      label: "EV/EBIT",
+      title: "(Valor de mercado + dívida líquida) ÷ lucro operacional dos últimos 12 meses",
+      numeric: true,
+      value: (r) => r.evEbit,
+      render: (r) => (r.evEbit === null ? "—" : x1(r.evEbit)),
+    },
+    {
+      key: "magic",
+      label: "Fórmula Mágica",
+      title:
+        "Posição na Fórmula Mágica de Joel Greenblatt (menor EV/EBIT + maior ROE) entre as ações com liquidez; bancos e seguradoras ficam fora",
+      numeric: true,
+      value: (r) => r.magic?.rank ?? null,
+      render: (r) => (r.magic ? `${r.magic.rank}º de ${r.magic.of}` : "—"),
+    },
+  ];
+  // Multiples and health figures: a dot and the sector and market medians below.
+  const withPeers = (c: Column): Column =>
+    bench && c.key in BENCH_METRICS
+      ? {
+          ...c,
+          render: (r) => {
+            const k = c.key as BenchKey;
+            const v = c.value(r);
+            const num = typeof v === "number" ? v : null;
+            const sec = r.sector ? (bench.bySector[r.sector]?.[k] ?? null) : null;
+            const mkt = bench.market[k];
+            if (num === null) return c.render(r);
+            const verdict = benchVerdict(k, num, [sec, mkt]);
+            const fmt = (x: number) => fmtBench(k, x);
+            return (
+              <>
+                <span className={`bench-value ${verdict ?? ""}`}>
+                  {verdict ? <span className="bench-dot" aria-hidden="true" /> : null}
+                  {c.render(r)}
+                </span>
+                {sec !== null || mkt !== null ? (
+                  <span className="bench">
+                    {[
+                      sec !== null ? `setor ${fmt(sec)}` : null,
+                      mkt !== null ? `mercado ${fmt(mkt)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                ) : null}
+                {verdict ? <span className="sr-only">{VERDICT_TEXT[verdict]}</span> : null}
+              </>
+            );
+          },
+        }
+      : c;
+  const all = new Map(
+    [...BASE_COLUMNS, ...years, ...bazin, ...methods].map((c) => [c.key, withPeers(c)]),
+  );
+  // Default order follows the analysis: who it is → price against the ceiling
+  // → how far it fell → dividends → multiples → health → liquidity → verdict.
+  const order: [ColumnGroup, string[]][] = [
+    ["Ativo", ["ticker", "rank", "name", "kind"]],
+    ["Preço", ["close", "bazin", "bazinMargin", "graham", "grahamUpside", "targetMedian"]],
+    [
+      "Queda",
+      [
+        "drawdown52w",
+        "vsBenchmark",
+        "newLowLast5",
+        "return1d",
+        "return1w",
+        "return1m",
+        "return3m",
+        "return6m",
+        "returnYtd",
+        "return12m",
+        "return24m",
+      ],
+    ],
+    ["Dividendos", ["dividendYield12m", "dyAvg5", "regularity", ...years.map((c) => c.key)]],
+    ["Múltiplos", ["pl", "plAvg5", "pvp", "evEbitda", "evEbit", "magic"]],
+    ["Saúde", ["health", "roe", "netMargin", "netDebtEbitda"]],
+    ["Liquidez", ["avgVolume20d"]],
+    ["Resultado", ["why"]],
+  ];
+  const out: Column[] = [];
+  for (const [group, keys] of order)
+    for (const k of keys) {
+      const c = all.get(k);
+      if (c) out.push({ ...c, group });
+    }
+  // Anything not placed above keeps its place at the end.
+  for (const c of all.values()) if (!out.some((o) => o.key === c.key)) out.push(c);
+  return out;
+}
+
+export type ColumnGroup =
+  "Ativo" | "Preço" | "Queda" | "Dividendos" | "Múltiplos" | "Saúde" | "Liquidez" | "Resultado";
+
+/** Columns that mean nothing for FIIs (company statements, Bazin, past DY years). */
+export function fiiHidden(dyYears: readonly number[]): string[] {
+  return [
+    "newLowLast5",
+    "dyAvg5",
+    "bazin",
+    "bazinMargin",
+    "graham",
+    "grahamUpside",
+    "targetMedian",
+    "evEbit",
+    "magic",
+    "pl",
+    "plAvg5",
+    "evEbitda",
+    "roe",
+    "netDebtEbitda",
+    "netMargin",
+    "pvp",
+    "health",
+    ...dyYears.slice(0, -1).map((y) => `dy-${y}`),
+  ];
+}

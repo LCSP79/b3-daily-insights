@@ -114,3 +114,7 @@ The Painel's class table now adds up to the patrimônio, and the patrimônio box
 ### Analysts' target prices (06/12/2026)
 
 Stock cards now show the analysts' target prices found in recent news: the median of the houses, the range and, with a tap, each house with its date, recommendation and a link to the article. The app looks for new ones every few days by itself. Each card also links to the stock's pages on Investing and Preço Justo AI.
+
+### Same card on both pages (06/12/2026)
+
+The cards for stocks and FIIs now look the same on the Painel and on Oportunidades. The Painel's version adds the position, and both show the buy signal, the reference prices (Bazin, Graham, the houses), the alerts, six returns and the full analysis. Oportunidades also gained a filter to see only the buy list or only what you hold, and the Painel no longer gets wider than the phone screen.

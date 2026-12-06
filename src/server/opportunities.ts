@@ -118,6 +118,7 @@ export async function refreshCashHistory(
       await saveCashHistory(db, code, { cashHistoryStatus: "error" });
     }
   }
+  if (done > 0) await invalidateDipScreen(db);
   return { total: codes.length, todo: todo.length, done, remaining: todo.length - done, errors };
 }
 
@@ -516,9 +517,35 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   };
 }
 
+/** Bump when the screen's output changes shape or rules, to drop cached copies. */
+const SCREEN_VERSION = 1;
+
+/**
+ * The screen for a session, computed once and kept in the database: the
+ * daily email, Oportunidades and the Painel all read the same copy, and the
+ * pages load faster. New data (proventos history, CVM filings) clears it.
+ */
+export async function cachedDipScreen(db: Db, sessionDate: string): Promise<DipScreen> {
+  const c = await getSetting<{ session: string; version: number; json: string }>(db, "dip_screen");
+  if (c && c.session === sessionDate && c.version === SCREEN_VERSION)
+    return JSON.parse(c.json) as DipScreen;
+  const s = await runDipScreen(db, sessionDate);
+  await setSetting(db, "dip_screen", {
+    session: sessionDate,
+    version: SCREEN_VERSION,
+    json: JSON.stringify(s),
+  });
+  return s;
+}
+
+/** Drop the cached screen (after loading data that changes it). */
+export async function invalidateDipScreen(db: Db) {
+  await setSetting(db, "dip_screen", null);
+}
+
 /** The list for the daily email: the 10 best, in the digest's format. */
 export async function dipScreenForDigest(db: Db, sessionDate: string): Promise<ScreenResult> {
-  const s = await runDipScreen(db, sessionDate);
+  const s = await cachedDipScreen(db, sessionDate);
   const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
   return {
     ruleSetName: "comprar na queda",

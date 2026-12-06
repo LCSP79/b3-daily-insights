@@ -15,7 +15,9 @@ import {
 import type { PositionRow } from "@/core/report";
 import type { PositionExtra } from "@/server/portfolio";
 import { moneyShort } from "./PeriodReturns";
-import { ResearchLinks, TargetsBlock } from "./Targets";
+import { AssetCard } from "./AssetCard";
+import { buildColumns, fiiHidden, type OpportunityRow } from "@/app/oportunidades/columns";
+import type { Benchmarks } from "@/core/dip";
 
 type Key =
   | "ticker"
@@ -63,6 +65,11 @@ const sign = (v: number | null) => (v === null || v === 0 ? "" : v > 0 ? "up" : 
 
 interface Props {
   rows: PositionRow[];
+  /** The Oportunidades analysis of held stocks and FIIs, by ticker. */
+  analysis?: Record<string, OpportunityRow>;
+  /** For the analysis columns: the DY years and the peer medians. */
+  dyYears?: number[];
+  benchmarks?: Benchmarks;
   /** Per account|ticker: returns, Bazin/Graham and yield on cost. */
   extras?: Record<string, PositionExtra>;
   /** Class display order. */
@@ -73,7 +80,19 @@ interface Props {
  * Positions with a filter by asset type and sortable columns. Unsorted, rows
  * are grouped by type with subtotals; sorted, it is one flat list.
  */
-export function HoldingsTable({ rows, classes, extras = {} }: Props) {
+export function HoldingsTable({
+  rows,
+  classes,
+  extras = {},
+  analysis = {},
+  dyYears = [],
+  benchmarks,
+}: Props) {
+  const stockColumns = useMemo(() => buildColumns(dyYears, benchmarks), [dyYears, benchmarks]);
+  const fiiColumns = useMemo(
+    () => stockColumns.filter((c) => !fiiHidden(dyYears).includes(c.key)),
+    [stockColumns, dyYears],
+  );
   const extraOf = (r: PositionRow) => extras[`${r.account}|${r.ticker}`];
   // Selected types; empty means all.
   const [selected, setSelected] = useState<string[]>([]);
@@ -289,11 +308,32 @@ export function HoldingsTable({ rows, classes, extras = {} }: Props) {
               {folded
                 ? null
                 : g.rows.map((r) => (
-                    <PositionCard
+                    <AssetCard
                       key={`${r.account}-${r.ticker}`}
-                      r={r}
-                      extra={extraOf(r)}
-                      weight={weightOf(r)}
+                      r={analysis[r.ticker] ?? null}
+                      columns={r.assetClass === "fii" ? fiiColumns : stockColumns}
+                      ticker={r.ticker}
+                      kind={r.assetClass}
+                      returns={extraOf(r)?.returns ?? null}
+                      fallback={{
+                        bazin: extraOf(r)?.bazin ?? null,
+                        graham: extraOf(r)?.graham ?? null,
+                        targets: extraOf(r)?.targets ?? null,
+                      }}
+                      position={{
+                        quantity: r.quantity,
+                        avgCost: r.avgCost,
+                        close: r.close,
+                        marketValue: r.marketValue,
+                        costBasis: r.costBasis,
+                        weight: weightOf(r),
+                        pnl: r.pnl,
+                        pnlPct: r.pnlPct,
+                        income: r.incomeReceived,
+                        yieldOnCost: extraOf(r)?.yieldOnCost ?? null,
+                        dayChangeValue: r.dayChangeValue,
+                        dayChangePct: r.dayChangePct,
+                      }}
                     />
                   ))}
             </Fragment>
@@ -532,114 +572,6 @@ function GroupCard(props: {
           <Kpi label="Hoje" money={props.rows.reduce((s, r) => s + (r.dayChangeValue ?? 0), 0)} />
         )}
       </dl>
-    </article>
-  );
-}
-
-/**
- * Phone card for one position: what it is worth today and its weight; units,
- * price and average price in one line; the result against the average price,
- * with proventos, and the proventos; for stocks the Bazin and Graham prices;
- * for FIIs the yield on cost; and how the asset moved (day, month, year, 12m).
- */
-function PositionCard({
-  r,
-  extra,
-  weight,
-}: {
-  r: PositionRow;
-  extra: PositionExtra | undefined;
-  weight: number;
-}) {
-  const withIncome = r.assetClass === "stock" || r.assetClass === "fii" || r.incomeReceived > 0;
-  const total = totalReturn(r);
-  const stock = r.assetClass === "stock" || r.assetClass === "unit";
-  const ret = extra?.returns;
-  return (
-    <article className="opp-card">
-      <header className="opp-head">
-        <div className="opp-id">
-          <div>
-            <Link href={`/ativo/${r.ticker}`} className="opp-ticker">
-              {r.ticker}
-            </Link>
-            <span className="opp-name">
-              {formatQty(r.quantity)} × {r.close !== null ? formatBRL(r.close) : "—"} · médio{" "}
-              {formatBRL(r.avgCost)}
-            </span>
-          </div>
-        </div>
-        <span className="pos-value">
-          {formatBRL(r.marketValue)}
-          <small>{formatPct(weight)} da carteira</small>
-        </span>
-      </header>
-      <dl className="opp-kpis">
-        <Kpi label="Vs. médio" money={r.pnl} pct={r.pnlPct} />
-        {withIncome ? (
-          <>
-            <Kpi label="C/ proventos" money={total} pct={totalReturnPct(r)} />
-            <div>
-              <dt>Proventos</dt>
-              <dd>{r.incomeReceived > 0 ? moneyShort(r.incomeReceived).replace("+", "") : "—"}</dd>
-              <dd className="opp-hint">
-                {extra?.yieldOnCost != null
-                  ? `${formatPct(extra.yieldOnCost)} do custo em 12m`
-                  : "desde a compra"}
-              </dd>
-            </div>
-          </>
-        ) : (
-          <>
-            <Kpi label="Hoje" money={r.dayChangeValue} pct={r.dayChangePct} />
-            <div>
-              <dt>Custo</dt>
-              <dd>{moneyShort(r.costBasis).replace("+", "")}</dd>
-              <dd className="opp-hint">o que você pagou</dd>
-            </div>
-          </>
-        )}
-      </dl>
-      {stock && (extra?.bazin != null || extra?.graham != null) ? (
-        <dl className="pos-anchors">
-          <div>
-            <dt>Teto Bazin</dt>
-            <dd>
-              <Anchor value={extra?.bazin ?? null} close={r.close} />
-            </dd>
-          </div>
-          <div>
-            <dt>Preço justo Graham</dt>
-            <dd>
-              <Anchor value={extra?.graham ?? null} close={r.close} />
-            </dd>
-          </div>
-        </dl>
-      ) : null}
-      {stock ? (
-        <TargetsBlock ticker={r.ticker} targets={extra?.targets} close={r.close} />
-      ) : r.assetClass === "fii" || r.assetClass === "etf" ? (
-        <p className="targets-line targets">
-          <ResearchLinks ticker={r.ticker} stock={false} />
-        </p>
-      ) : null}
-      {ret ? (
-        <div className="opp-years pos-strip" aria-label="Variação do ativo">
-          {(
-            [
-              ["Dia", ret.day],
-              ["Mês", ret.month],
-              ["Ano", ret.year],
-              ["12m", ret.l12m],
-            ] as const
-          ).map(([label, v]) => (
-            <div key={label}>
-              <span>{label}</span>
-              <strong className={sign(v)}>{pctPlain(v)}</strong>
-            </div>
-          ))}
-        </div>
-      ) : null}
     </article>
   );
 }

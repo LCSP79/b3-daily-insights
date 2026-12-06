@@ -45,10 +45,13 @@ export function TargetsBlock({
   ticker,
   targets,
   close,
+  compact = false,
 }: {
   ticker: string;
   targets: TargetSummary | null | undefined;
   close: number | null;
+  /** The median is already on the card: the line only opens the list. */
+  compact?: boolean;
 }) {
   const up = (v: number) => (close && close > 0 ? v / close - 1 : null);
   if (!targets)
@@ -64,16 +67,28 @@ export function TargetsBlock({
     <div className="targets">
       <details>
         <summary className="targets-line">
-          <span className="targets-label">Preço-alvo das casas</span>{" "}
-          <strong>{formatBRL(targets.median)}</strong>
-          {m !== null ? <span className={tone(m)}> ({formatSignedPct(m)})</span> : null}
-          <span className="muted">
-            {" "}
-            · mediana de {targets.houses.length} {targets.houses.length === 1 ? "casa" : "casas"}
-            {targets.houses.length > 1
-              ? ` · ${formatBRL(targets.low)} a ${formatBRL(targets.high)}`
-              : ""}
-          </span>
+          {compact ? (
+            <span className="targets-label">
+              Preço-alvo de {targets.houses.length} {targets.houses.length === 1 ? "casa" : "casas"}
+              {targets.houses.length > 1
+                ? `: ${formatBRL(targets.low)} a ${formatBRL(targets.high)}`
+                : ""}
+            </span>
+          ) : (
+            <>
+              <span className="targets-label">Preço-alvo das casas</span>{" "}
+              <strong>{formatBRL(targets.median)}</strong>
+              {m !== null ? <span className={tone(m)}> ({formatSignedPct(m)})</span> : null}
+              <span className="muted">
+                {" "}
+                · mediana de {targets.houses.length}{" "}
+                {targets.houses.length === 1 ? "casa" : "casas"}
+                {targets.houses.length > 1
+                  ? ` · ${formatBRL(targets.low)} a ${formatBRL(targets.high)}`
+                  : ""}
+              </span>
+            </>
+          )}
         </summary>
         <ul className="targets-list">
           {targets.houses.map((h) => {

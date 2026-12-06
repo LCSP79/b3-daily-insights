@@ -392,6 +392,8 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
     expect(p.get("BBAS3")).toEqual({
       return1d: expect.closeTo(16.35 / 16 - 1, 9), // 03/12 → 04/12
       returnMtd: null,
+      return1w: null,
+      return1m: null,
       return3m: null,
       return6m: null,
       returnYtd: null,
