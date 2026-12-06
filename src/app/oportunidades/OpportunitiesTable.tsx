@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MobileSort } from "@/components/MobileSort";
+import { ResearchLinks, TargetsBlock } from "@/components/Targets";
+import type { TargetSummary } from "@/core/targets";
 import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
 import { benchVerdict, BENCH_METRICS, type BenchKey, type Benchmarks } from "@/core/dip";
 
@@ -52,6 +54,8 @@ export interface OpportunityRow {
   evEbit: number | null;
   /** Position in Greenblatt's magic formula among the examined stocks. */
   magic: { rank: number; of: number } | null;
+  /** Analysts' target prices found in the news (stocks). */
+  targets: TargetSummary | null;
   /** Sector of activity (CVM register), for the peer comparison. */
   sector: string | null;
   /** Each health rule: passed, failed or without data. */
@@ -397,6 +401,27 @@ function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
   ];
   const methods: Column[] = [
     {
+      key: "targetMedian",
+      label: "Alvo das casas",
+      title:
+        "Mediana dos preços-alvo das casas em notícias dos últimos 6 meses (o mais recente de cada casa); o % é o potencial sobre o preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.targets && r.close > 0 ? r.targets.median / r.close - 1 : null),
+      render: (r) =>
+        r.targets ? (
+          <>
+            {formatBRL(r.targets.median)}
+            <span className="bench">
+              {signed(r.close > 0 ? r.targets.median / r.close - 1 : null)} ·{" "}
+              {r.targets.houses.length} {r.targets.houses.length === 1 ? "casa" : "casas"}
+            </span>
+          </>
+        ) : (
+          "—"
+        ),
+    },
+    {
       key: "graham",
       label: "Preço justo (Graham)",
       title: "√(22,5 × lucro por ação × valor patrimonial por ação), método de Benjamin Graham",
@@ -475,7 +500,7 @@ function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
   // → how far it fell → dividends → multiples → health → liquidity → verdict.
   const order: [ColumnGroup, string[]][] = [
     ["Ativo", ["ticker", "rank", "name", "kind"]],
-    ["Preço", ["close", "bazin", "bazinMargin", "graham", "grahamUpside"]],
+    ["Preço", ["close", "bazin", "bazinMargin", "graham", "grahamUpside", "targetMedian"]],
     [
       "Queda",
       [
@@ -891,7 +916,16 @@ const STRIP_LABELS: Record<string, string> = {
 };
 
 /** Keys shown in the card's header and summary, so the details skip them. */
-const CARD_SUMMARY = new Set(["ticker", "rank", "name", "kind", "close", "why", "health"]);
+const CARD_SUMMARY = new Set([
+  "ticker",
+  "rank",
+  "name",
+  "kind",
+  "close",
+  "why",
+  "health",
+  "targetMedian",
+]);
 
 /**
  * Phone card: what it is and its price, then the three numbers the rules
@@ -990,6 +1024,14 @@ function OppCard({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
           ))}
         </ul>
       ) : null}
+
+      {stock ? (
+        <TargetsBlock ticker={r.ticker} targets={r.targets} close={r.close} />
+      ) : (
+        <p className="targets-line">
+          <ResearchLinks ticker={r.ticker} stock={false} />
+        </p>
+      )}
 
       {r.why.length ? (
         <p className="opp-why">

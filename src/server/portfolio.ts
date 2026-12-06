@@ -13,6 +13,8 @@ import type { DailyPosition } from "@/core/report";
 import type { Insight } from "@/core/insights";
 import { fetchCdi, fetchFocusSelic, fetchPtaxAud, type FetchOptions, type FocusSelic } from "./bcb";
 import { stockValuations } from "./opportunities";
+import { targetsFor } from "./targets";
+import type { TargetSummary } from "@/core/targets";
 import { buildClassReturns, withCashAndReceivables, type PeriodTable } from "./class-returns";
 import { buildHoldings, performanceFor, type Receivable, type UpcomingDistribution } from "./jobs";
 import {
@@ -271,6 +273,8 @@ export interface PositionExtra {
   graham: number | null;
   /** Proventos of the last 12 months ÷ the position's cost (FIIs mostly). */
   yieldOnCost: number | null;
+  /** Stocks: analysts' target prices found in the news. */
+  targets: TargetSummary | null;
 }
 
 export interface Dashboard {
@@ -370,7 +374,14 @@ export async function buildDashboard(
 
   const holdings = holdingsView.position;
   const heldTickers = [...new Set(holdings.rows.map((r) => r.ticker))];
-  const [perf, vals] = await Promise.all([
+  const stockTickers = [
+    ...new Set(
+      holdings.rows
+        .filter((r) => r.assetClass === "stock" || r.assetClass === "unit")
+        .map((r) => r.ticker),
+    ),
+  ];
+  const [perf, vals, targets] = await Promise.all([
     performanceFor(db, heldTickers, session),
     stockValuations(
       db,
@@ -380,6 +391,7 @@ export async function buildDashboard(
         .filter((r, i, all) => all.findIndex((x) => x.ticker === r.ticker) === i)
         .map((r) => ({ ticker: r.ticker, close: r.close ?? 0 })),
     ),
+    targetsFor(db, session, stockTickers),
   ]);
   const positionExtras: Record<string, PositionExtra> = {};
   for (const r of holdings.rows) {
@@ -397,6 +409,7 @@ export async function buildDashboard(
       bazin: v?.bazin ?? null,
       graham: v?.graham ?? null,
       yieldOnCost: inc > 0 && r.costBasis > 0 ? inc / r.costBasis : null,
+      targets: targets.get(r.ticker) ?? null,
     };
   }
   const computed = holdingsView.receivables.map((r) => ({ ...r, source: "b3" as const }));

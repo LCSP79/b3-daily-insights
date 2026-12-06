@@ -15,6 +15,7 @@ import {
 import type { PositionRow } from "@/core/report";
 import type { PositionExtra } from "@/server/portfolio";
 import { moneyShort } from "./PeriodReturns";
+import { ResearchLinks, TargetsBlock } from "./Targets";
 
 type Key =
   | "ticker"
@@ -22,6 +23,7 @@ type Key =
   | "avgCost"
   | "bazin"
   | "graham"
+  | "target"
   | "close"
   | "dayChangePct"
   | "marketValue"
@@ -38,6 +40,7 @@ const COLUMNS: { key: Key; label: string; numeric: boolean }[] = [
   { key: "avgCost", label: "Preço médio", numeric: true },
   { key: "bazin", label: "Teto Bazin", numeric: true },
   { key: "graham", label: "Preço justo Graham", numeric: true },
+  { key: "target", label: "Alvo das casas", numeric: true },
   { key: "close", label: "Preço", numeric: true },
   { key: "dayChangePct", label: "No dia", numeric: true },
   { key: "marketValue", label: "Valor", numeric: true },
@@ -97,13 +100,15 @@ export function HoldingsTable({ rows, classes, extras = {} }: Props) {
         ? (extras[`${r.account}|${r.ticker}`]?.bazin ?? null)
         : sort.key === "graham"
           ? (extras[`${r.account}|${r.ticker}`]?.graham ?? null)
-          : sort.key === "weight"
-            ? r.marketValue
-            : sort.key === "totalReturn"
-              ? totalReturn(r)
-              : sort.key === "totalReturnPct"
-                ? totalReturnPct(r)
-                : r[sort.key];
+          : sort.key === "target"
+            ? (extras[`${r.account}|${r.ticker}`]?.targets?.median ?? null)
+            : sort.key === "weight"
+              ? r.marketValue
+              : sort.key === "totalReturn"
+                ? totalReturn(r)
+                : sort.key === "totalReturnPct"
+                  ? totalReturnPct(r)
+                  : r[sort.key];
     return [...visible].sort((a, b) => {
       const x = val(a);
       const y = val(b);
@@ -334,7 +339,7 @@ function GroupRows(props: {
         className={[props.total ? "sub total" : "sub", foldable ? "foldable" : ""].join(" ").trim()}
         onClick={props.onToggle}
       >
-        <td colSpan={7} className="group-label">
+        <td colSpan={8} className="group-label">
           <span className="sticky-label">
             {foldable ? (
               <button
@@ -361,25 +366,25 @@ function GroupRows(props: {
             )}
           </span>
         </td>
-        <td data-label={COLUMNS[7].label} className="n">
+        <td data-label={COLUMNS[8].label} className="n">
           {formatBRL(props.value)}
         </td>
-        <td data-label={COLUMNS[8].label} className={`n ${sign(props.pnl)}`}>
+        <td data-label={COLUMNS[9].label} className={`n ${sign(props.pnl)}`}>
           {formatSignedBRL(props.pnl)}
         </td>
-        <td data-label={COLUMNS[9].label} className={`n ${sign(props.pnlPct)}`}>
+        <td data-label={COLUMNS[10].label} className={`n ${sign(props.pnlPct)}`}>
           {props.pnlPct !== null ? formatSignedPct(props.pnlPct) : "—"}
         </td>
-        <td data-label={COLUMNS[10].label} className="n">
+        <td data-label={COLUMNS[11].label} className="n">
           {props.income > 0 ? formatBRL(props.income) : "—"}
         </td>
-        <td data-label={COLUMNS[11].label} className={`n ${sign(props.pnl + props.income)}`}>
+        <td data-label={COLUMNS[12].label} className={`n ${sign(props.pnl + props.income)}`}>
           {formatSignedBRL(props.pnl + props.income)}
         </td>
-        <td data-label={COLUMNS[12].label} className={`n ${sign(props.pnl + props.income)}`}>
+        <td data-label={COLUMNS[13].label} className={`n ${sign(props.pnl + props.income)}`}>
           {props.cost > 0 ? formatSignedPct((props.pnl + props.income) / props.cost) : "—"}
         </td>
-        <td data-label={COLUMNS[13].label} className="n">
+        <td data-label={COLUMNS[14].label} className="n">
           {formatPct(props.weight)}
         </td>
       </tr>
@@ -401,33 +406,42 @@ function GroupRows(props: {
             <Anchor value={props.extraOf(r)?.graham ?? null} close={r.close} />
           </td>
           <td data-label={COLUMNS[5].label} className="n">
+            <Anchor value={props.extraOf(r)?.targets?.median ?? null} close={r.close} />
+            {props.extraOf(r)?.targets ? (
+              <div className="anchor-gap muted">
+                {props.extraOf(r)!.targets!.houses.length}{" "}
+                {props.extraOf(r)!.targets!.houses.length === 1 ? "casa" : "casas"}
+              </div>
+            ) : null}
+          </td>
+          <td data-label={COLUMNS[6].label} className="n">
             {r.close !== null ? formatBRL(r.close) : "—"}
             {r.stalePrice && r.priceDate ? (
               <span className="muted"> ({formatDate(r.priceDate)})</span>
             ) : null}
           </td>
-          <td data-label={COLUMNS[6].label} className={`n ${sign(r.dayChangePct)}`}>
+          <td data-label={COLUMNS[7].label} className={`n ${sign(r.dayChangePct)}`}>
             {r.dayChangePct !== null ? formatSignedPct(r.dayChangePct) : "—"}
           </td>
-          <td data-label={COLUMNS[7].label} className="n">
+          <td data-label={COLUMNS[8].label} className="n">
             {formatBRL(r.marketValue)}
           </td>
-          <td data-label={COLUMNS[8].label} className={`n ${sign(r.pnl)}`}>
+          <td data-label={COLUMNS[9].label} className={`n ${sign(r.pnl)}`}>
             {r.pnl !== null ? formatSignedBRL(r.pnl) : "—"}
           </td>
-          <td data-label={COLUMNS[9].label} className={`n ${sign(r.pnlPct)}`}>
+          <td data-label={COLUMNS[10].label} className={`n ${sign(r.pnlPct)}`}>
             {r.pnlPct !== null ? formatSignedPct(r.pnlPct) : "—"}
           </td>
-          <td data-label={COLUMNS[10].label} className="n">
+          <td data-label={COLUMNS[11].label} className="n">
             {r.incomeReceived > 0 ? formatBRL(r.incomeReceived) : "—"}
           </td>
-          <td data-label={COLUMNS[11].label} className={`n ${sign(totalReturn(r))}`}>
+          <td data-label={COLUMNS[12].label} className={`n ${sign(totalReturn(r))}`}>
             {totalReturn(r) !== null ? formatSignedBRL(totalReturn(r)!) : "—"}
           </td>
-          <td data-label={COLUMNS[12].label} className={`n ${sign(totalReturnPct(r))}`}>
+          <td data-label={COLUMNS[13].label} className={`n ${sign(totalReturnPct(r))}`}>
             {totalReturnPct(r) !== null ? formatSignedPct(totalReturnPct(r)!) : "—"}
           </td>
-          <td data-label={COLUMNS[13].label} className="n">
+          <td data-label={COLUMNS[14].label} className="n">
             {formatPct(props.weightOf(r))}
           </td>
         </tr>
@@ -601,6 +615,13 @@ function PositionCard({
             </dd>
           </div>
         </dl>
+      ) : null}
+      {stock ? (
+        <TargetsBlock ticker={r.ticker} targets={extra?.targets} close={r.close} />
+      ) : r.assetClass === "fii" || r.assetClass === "etf" ? (
+        <p className="targets-line targets">
+          <ResearchLinks ticker={r.ticker} stock={false} />
+        </p>
       ) : null}
       {ret ? (
         <div className="opp-years pos-strip" aria-label="Variação do ativo">
