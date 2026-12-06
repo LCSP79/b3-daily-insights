@@ -95,16 +95,18 @@ export async function buildClassReturns(
     s.push({ date: b.date, close: b.close });
     series.set(b.ticker, s);
   }
-  // Last close on or before the date (holidays, crypto weekends).
+  // Last close on or before the date (holidays, crypto weekends). With no
+  // close that early, the first one after it: the change then counts from the
+  // first price on record, never from the purchase cost.
   const closeAt = (ticker: string, date: string) => {
     const s = series.get(ticker);
-    if (!s) return null;
+    if (!s?.length) return null;
     let found: number | null = null;
     for (const b of s) {
       if (b.date > date) break;
       found = b.close;
     }
-    return found;
+    return found ?? s[0]!.close;
   };
   const classByTicker = new Map(all.map((t) => [t.ticker, classOf(t.assetClass)]));
   const value = (ps: ReturnType<typeof positionsAt>, date: string, k: ReturnClass) =>
