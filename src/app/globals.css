@@ -1181,3 +1181,27 @@ button.fold:focus-visible {
     white-space: nowrap;
   }
 }
+
+/*
+ * Card cells: the value never breaks in the middle ("R$" / "15,57"). When the
+ * label and the value do not fit side by side, the value drops to its own
+ * line, aligned right; badges (e.g. "da empresa") wrap instead of overflowing.
+ */
+@media (max-width: 40rem) {
+  table.cards td,
+  table.num.cards td {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    column-gap: 0.375rem;
+    row-gap: 0;
+    white-space: nowrap;
+  }
+
+  table.cards td::before {
+    flex: 1 0 auto;
+  }
+
+  table.cards td > * {
+    max-width: 100%;
+  }
+}
