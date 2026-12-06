@@ -359,6 +359,7 @@ describe.skipIf(!uri)("jobs against MongoDB", () => {
       2,
     );
     expect(market.reduce((s, c) => s + c.value, 0)).toBeCloseTo(d.holdings.total.marketValue, 2);
+    expect(market.reduce((s, c) => s + c.vsCost.gain, 0)).toBeCloseTo(d.holdings.total.pnl, 2);
     const rf = d.periods.classes.find((c) => c.key === "fixed_income")!;
     expect(rf.value).toBeCloseTo(d.fixedIncomeTotal, 2);
     expect(rf.day.gain).toBeCloseTo(
