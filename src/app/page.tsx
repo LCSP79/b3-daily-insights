@@ -13,7 +13,12 @@ import {
 } from "@/core/format";
 import { DISCLAIMER } from "@/core/digest";
 import { loadAnalysis, stubRow } from "@/server/opportunity-rows";
-import { buildDashboard, MONTHLY_COST_AUD, RESERVE_ALERT_MONTHS } from "@/server/portfolio";
+import {
+  buildDashboard,
+  holdingViews,
+  MONTHLY_COST_AUD,
+  RESERVE_ALERT_MONTHS,
+} from "@/server/portfolio";
 import { Nav } from "@/components/Nav";
 import { Allocation } from "@/components/Allocation";
 import { MonthlyEvolution } from "@/components/MonthlyEvolution";
@@ -95,46 +100,19 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   // Oportunidades analysis after the position (owner's request, 06/12/2026).
   const isStock = (c: string) => c === "stock" || c === "unit";
   const present = h.byClass.map((c) => c.assetClass);
-  const stockPositions = h.rows.filter((r) => isStock(r.assetClass));
-  const stockTotal = stockPositions.reduce((s, r) => s + r.marketValue, 0);
-  const byTicker = new Map<string, typeof stockPositions>();
-  for (const r of stockPositions) byTicker.set(r.ticker, [...(byTicker.get(r.ticker) ?? []), r]);
-  const stockRows: OpportunityRow[] = [...byTicker].map(([ticker, ps]) => {
-    const first = ps[0]!;
-    const ex = d.positionExtras[`${first.account}|${ticker}`];
-    const quantity = ps.reduce((s, r) => s + r.quantity, 0);
-    const costBasis = ps.reduce((s, r) => s + r.costBasis, 0);
-    const marketValue = ps.reduce((s, r) => s + r.marketValue, 0);
-    const pnl = ps.every((r) => r.pnl !== null) ? marketValue - costBasis : null;
-    const base =
-      analysis[ticker] ??
-      stubRow(ticker, first.assetClass, first.close ?? 0, {
-        bazin: ex?.bazin ?? null,
-        graham: ex?.graham ?? null,
-        targets: ex?.targets ?? null,
-      });
-    return {
-      ...base,
+  const stockRows: OpportunityRow[] = [...holdingViews(d, ["stock", "unit"])].map(
+    ([ticker, { view, first, extra: ex }]) => ({
+      ...(analysis[ticker] ??
+        stubRow(ticker, first.assetClass, first.close ?? 0, {
+          bazin: ex?.bazin ?? null,
+          graham: ex?.graham ?? null,
+          targets: ex?.targets ?? null,
+        })),
       held: false,
       position: null,
-      holding: {
-        quantity,
-        avgCost: quantity > 0 ? costBasis / quantity : 0,
-        close: first.close,
-        marketValue,
-        costBasis,
-        weight: stockTotal > 0 ? marketValue / stockTotal : 0,
-        pnl,
-        pnlPct: pnl !== null && costBasis > 0 ? pnl / costBasis : null,
-        income: ps.reduce((s, r) => s + r.incomeReceived, 0),
-        yieldOnCost: ex?.yieldOnCost ?? null,
-        dayChangeValue: ps.some((r) => r.dayChangeValue !== null)
-          ? ps.reduce((s, r) => s + (r.dayChangeValue ?? 0), 0)
-          : null,
-        dayChangePct: first.dayChangePct,
-      },
-    };
-  });
+      holding: view,
+    }),
+  );
   const classValue = (classes: string[]) =>
     h.rows.filter((r) => classes.includes(r.assetClass)).reduce((s, r) => s + r.marketValue, 0);
   const boxSubtitle = (classes: string[]) => {

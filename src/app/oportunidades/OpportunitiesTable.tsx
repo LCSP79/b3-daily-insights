@@ -170,6 +170,7 @@ export function OpportunitiesTable({
   defaultHidden = [],
   benchmarks,
   mode = "screen",
+  withPositions = false,
 }: {
   hits: OpportunityRow[];
   held: OpportunityRow[];
@@ -189,11 +190,17 @@ export function OpportunitiesTable({
    * (row.holding) in front of the analysis; no list filters.
    */
   mode?: "screen" | "holdings";
+  /** Screen mode: the owner's position columns at the end (rows with `holding`). */
+  withPositions?: boolean;
 }) {
   const holdings = mode === "holdings";
   const COLUMNS = useMemo(
-    () => buildColumns(dyYears, benchmarks, { holdings }),
-    [dyYears, benchmarks, holdings],
+    () =>
+      buildColumns(dyYears, benchmarks, {
+        holdings: holdings || withPositions,
+        holdingsAtEnd: !holdings && withPositions,
+      }),
+    [dyYears, benchmarks, holdings, withPositions],
   );
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>(
     holdings ? { key: "pos_value", dir: -1 } : { key: "rank", dir: 1 },
@@ -712,7 +719,12 @@ export function OpportunitiesTable({
           : null}
         {(holdings ? NO_ROWS : top).map((r) => (
           <div key={r.ticker} className="hideable">
-            <AssetCard r={r} columns={columns} />
+            <AssetCard
+              r={r}
+              columns={columns}
+              position={r.holding}
+              weightLabel={r.kind === "fii" ? "dos seus FIIs" : "das suas ações"}
+            />
             <button
               type="button"
               className="link-button hide-company"
@@ -726,7 +738,13 @@ export function OpportunitiesTable({
           <h3 className="opp-section">Na sua carteira, fora do filtro ({bottom.length})</h3>
         ) : null}
         {bottom.map((r) => (
-          <AssetCard key={r.ticker} r={r} columns={columns} />
+          <AssetCard
+            key={r.ticker}
+            r={r}
+            columns={columns}
+            position={r.holding}
+            weightLabel={r.kind === "fii" ? "dos seus FIIs" : "das suas ações"}
+          />
         ))}
       </div>
     </>

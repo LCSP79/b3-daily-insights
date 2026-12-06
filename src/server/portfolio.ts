@@ -1,3 +1,4 @@
+import type { PositionView } from "@/components/AssetCard";
 import type { Db } from "mongodb";
 import { addDays } from "@/core/calendar";
 import { parseCsv } from "@/core/csv";
@@ -9,7 +10,7 @@ import {
   type LotValue,
 } from "@/core/fixed-income";
 import { audPerBrl, focusRatePath, OWNER_PLAN, project, reserveMonths } from "@/core/projection";
-import type { DailyPosition } from "@/core/report";
+import type { DailyPosition, PositionRow } from "@/core/report";
 import type { Insight } from "@/core/insights";
 import { fetchCdi, fetchFocusSelic, fetchPtaxAud, type FetchOptions, type FocusSelic } from "./bcb";
 import { stockValuations } from "./opportunities";
@@ -685,4 +686,49 @@ export async function buildProjection(
   const fixed = project({ ...start, rateForYear: () => FIXED_SCENARIO_RATE });
   const focusPts = focus ? project({ ...start, rateForYear: focusRatePath(focus.byYear) }) : null;
   return { focus, fixed, focusPts, plan: OWNER_PLAN };
+}
+
+/**
+ * The owner's position per ticker for the given classes (all accounts
+ * together), as the cards and position columns show it. Weight is within
+ * those classes.
+ */
+export function holdingViews(
+  d: Dashboard,
+  classes: readonly string[],
+): Map<string, { view: PositionView; first: PositionRow; extra?: PositionExtra }> {
+  const rows = d.holdings.rows.filter((r) => classes.includes(r.assetClass));
+  const total = rows.reduce((s, r) => s + r.marketValue, 0);
+  const byTicker = new Map<string, PositionRow[]>();
+  for (const r of rows) byTicker.set(r.ticker, [...(byTicker.get(r.ticker) ?? []), r]);
+  const out = new Map<string, { view: PositionView; first: PositionRow; extra?: PositionExtra }>();
+  for (const [ticker, ps] of byTicker) {
+    const first = ps[0]!;
+    const extra = d.positionExtras[`${first.account}|${ticker}`];
+    const quantity = ps.reduce((s, r) => s + r.quantity, 0);
+    const costBasis = ps.reduce((s, r) => s + r.costBasis, 0);
+    const marketValue = ps.reduce((s, r) => s + r.marketValue, 0);
+    const pnl = ps.every((r) => r.pnl !== null) ? marketValue - costBasis : null;
+    out.set(ticker, {
+      first,
+      extra,
+      view: {
+        quantity,
+        avgCost: quantity > 0 ? costBasis / quantity : 0,
+        close: first.close,
+        marketValue,
+        costBasis,
+        weight: total > 0 ? marketValue / total : 0,
+        pnl,
+        pnlPct: pnl !== null && costBasis > 0 ? pnl / costBasis : null,
+        income: ps.reduce((s, r) => s + r.incomeReceived, 0),
+        yieldOnCost: extra?.yieldOnCost ?? null,
+        dayChangeValue: ps.some((r) => r.dayChangeValue !== null)
+          ? ps.reduce((s, r) => s + (r.dayChangeValue ?? 0), 0)
+          : null,
+        dayChangePct: first.dayChangePct,
+      },
+    });
+  }
+  return out;
 }

@@ -7,6 +7,8 @@ import { DISCLAIMER } from "@/core/digest";
 import { DIP_RULES, PENDING_RULES } from "@/core/dip";
 import { latestQuoteDate } from "@/server/store";
 import { loadAnalysis } from "@/server/opportunity-rows";
+import { buildDashboard, holdingViews } from "@/server/portfolio";
+import type { OpportunityRow } from "./columns";
 import { Nav } from "@/components/Nav";
 import { OpportunitiesTable } from "./OpportunitiesTable";
 import { fiiHidden, QUALITY_RULES } from "./columns";
@@ -32,7 +34,31 @@ async function Oportunidades() {
   const last = await latestQuoteDate(db);
   if (!last) return <p className="muted">Ainda não há cotações.</p>;
 
-  const { screen: s, stocks, fiis, others } = await loadAnalysis(db, last);
+  const [analysis, dashboard] = await Promise.all([
+    loadAnalysis(db, last),
+    // The owner's positions, as on the Painel, for the columns at the end.
+    buildDashboard(db, last).catch(() => null),
+  ]);
+  const { screen: s } = analysis;
+  const views = dashboard
+    ? new Map([...holdingViews(dashboard, ["stock", "unit"]), ...holdingViews(dashboard, ["fii"])])
+    : new Map();
+  const withHolding = (rows: OpportunityRow[]) =>
+    rows.map((r) => {
+      const v = views.get(r.ticker);
+      return v ? { ...r, holding: v.view } : r;
+    });
+  const stocks = {
+    ...analysis.stocks,
+    hits: withHolding(analysis.stocks.hits),
+    held: withHolding(analysis.stocks.held),
+  };
+  const fiis = {
+    ...analysis.fiis,
+    hits: withHolding(analysis.fiis.hits),
+    held: withHolding(analysis.fiis.held),
+  };
+  const others = withHolding(analysis.others);
   const stockRules = DIP_RULES.filter((r) => r.kinds.includes("stock"));
   const fiiRules = DIP_RULES.filter((r) => r.kinds.includes("fii"));
 
@@ -75,6 +101,7 @@ async function Oportunidades() {
           dyYears={s.dyYears}
           benchmarks={s.benchmarks}
           storageKey="oportunidades:acoes:colunas-ocultas"
+          withPositions
         />
       </section>
 
@@ -94,6 +121,7 @@ async function Oportunidades() {
           rules={fiiRules.map((r) => ({ id: r.id, label: r.label }))}
           dyYears={s.dyYears}
           storageKey="oportunidades:fiis:colunas-ocultas"
+          withPositions
           defaultHidden={fiiHidden(s.dyYears)}
         />
       </section>
