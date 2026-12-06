@@ -109,7 +109,12 @@ async function main() {
   }
   const years = Array.from({ length: LAST_YEAR - FIRST_YEAR + 1 }, (_, k) => FIRST_YEAR + k);
   const perYear = await pool(years, 3, async (y) => {
-    const r = await parseYear(y, { timeoutMs: 900_000 });
+    let r = await parseYear(y, { timeoutMs: 900_000 });
+    for (let attempt = 2; r.status === "error" && attempt <= 4; attempt++) {
+      log(`${y}: ${r.message}, retrying (${attempt})`);
+      await new Promise((ok) => setTimeout(ok, 5_000 * attempt));
+      r = await parseYear(y, { timeoutMs: 900_000 });
+    }
     if (r.status !== "ok") {
       log(`${y}: ${r.status} ${"message" in r ? r.message : ""}`);
       return [] as Row0[];
@@ -279,6 +284,7 @@ async function main() {
   const cashHist = new Map<string, { d: string; t: string; v: number }[]>();
   let okCash = 0;
   let okShare = 0;
+  let found = 0;
   await pool(codes, 4, async (code) => {
     try {
       const sup = await fetchSupplement(code, "company");
@@ -295,6 +301,7 @@ async function main() {
     try {
       const c = await fetchCompany(code);
       if (c) {
+        found++;
         const h = await fetchCashHistory(c.tradingName, FIRST_YEAR - 6);
         cashHist.set(code, h.events);
         if (h.events.length) okCash++;
@@ -304,7 +311,7 @@ async function main() {
     }
   });
   log(
-    `events: share lists for ${okShare}/${codes.length} issuers, cash for ${okCash}/${codes.length}`,
+    `events: ${found}/${codes.length} issuers still listed at B3; share lists for ${okShare}, cash payments for ${okCash}`,
   );
 
   // 6. Total-return series per liquid ISIN.
@@ -324,10 +331,8 @@ async function main() {
     );
     const cash = ownClassCash({ cashEvents: cashHist.get(code) }, x.spec) ?? [];
     if (!cash.length) noCash++;
-    const g = guessSplits(
-      x,
-      share.map((e) => e.exDate),
-    );
+    // B3's share-event list is complete when present; guess only without it.
+    const g = shareEv.has(code) ? [] : guessSplits(x, []);
     guessed += g.length;
     const actions: CorporateAction[] = [
       ...share.map((e) => ({ exDate: e.exDate, kind: "split" as const, ratio: e.ratio })),
@@ -365,8 +370,17 @@ async function main() {
   }
   const retTo = (f: Feat, date: string) => {
     const k = lastIdx(f.a.s.dates, date);
-    return k < f.j ? null : f.a.adj[k]! / f.a.adj[f.j]! - 1;
+    return k < f.j ? null : Math.min(f.a.adj[k]! / f.a.adj[f.j]! - 1, 3);
   };
+  /** A session moving more than 2× or below 0.4× is a data error (e.g. a split B3 does not list). */
+  const clean = (a: Adj, from: number, to: number) => {
+    for (let k = Math.max(1, from); k <= Math.min(to, a.adj.length - 1); k++) {
+      const r = a.adj[k]! / a.adj[k - 1]!;
+      if (!(r < 2 && r > 0.4)) return false;
+    }
+    return true;
+  };
+  let dropped = 0;
   type Group =
     | "todas"
     | "qualidade"
@@ -400,6 +414,10 @@ async function main() {
       const a = adjOf.get(x.isin);
       if (!a) continue;
       const j = lastIdx(x.dates, date);
+      if (!clean(a, j - 260, j + 260)) {
+        dropped++;
+        continue;
+      }
       const from52 = addDays(date, -365);
       let hi = 0;
       let lo = Infinity;
@@ -484,6 +502,7 @@ async function main() {
       [
         "data",
         "ibov_dd52",
+        "ibov_caiu_mais_6m",
         ...cols.map((c) => `${c}_12m`),
         "n_qual",
         "n_regra",
@@ -496,6 +515,7 @@ async function main() {
         [
           t.date,
           pct(dd52[t.i]),
+          pct(Math.min(...lvl.slice(t.i, t.i + 127)) / lvl[t.i]! - 1),
           ...cols.map((c) => pct(value(t.i, c, 252))),
           g.qualidade.length,
           g.nossa_regra.length,
@@ -596,6 +616,8 @@ async function main() {
   console.log(
     `média | ${pct(mean(agg.bt))} | ${pct(mean(agg.be))} | ${pct(mean(agg.qt))} | ${pct(mean(agg.qe))} | ${pct(mean(agg.cdi))}`,
   );
+
+  console.log(`\n(stock windows dropped as data errors: ${dropped})`);
 
   // 10. Who was in the "qualidade" group on crash days (public tickers).
   console.log("\n=== Grupo qualidade nos dias de −5% ===");
