@@ -62,6 +62,8 @@ async function Oportunidades() {
         <OpportunitiesTable
           hits={stocks.hits}
           held={stocks.held}
+          others={others.filter((r) => r.kind !== "fii")}
+          rules={stockRules.map((r) => ({ id: r.id, label: r.label }))}
           dyYears={s.dyYears}
           benchmarks={s.benchmarks}
           storageKey="oportunidades:acoes:colunas-ocultas"
@@ -80,6 +82,8 @@ async function Oportunidades() {
         <OpportunitiesTable
           hits={fiis.hits}
           held={fiis.held}
+          others={others.filter((r) => r.kind === "fii")}
+          rules={fiiRules.map((r) => ({ id: r.id, label: r.label }))}
           dyYears={s.dyYears}
           storageKey="oportunidades:fiis:colunas-ocultas"
           defaultHidden={fiiHidden(s.dyYears)}

@@ -39,7 +39,7 @@ export interface OpportunityRow {
   why: string[];
   /** DY per year, aligned with the table's dyYears. */
   dyByYear: (number | null)[];
-  /** Average cash per share, last 5 closed years (stocks). */
+  /** Average yearly cash per share over the last 60 months (stocks). */
   avgCash5: number | null;
   /** Bazin ceiling price (average ÷ 6%). */
   bazinCeiling: number | null;
@@ -63,7 +63,9 @@ export interface OpportunityRow {
   /** Sector of activity (CVM register), for the peer comparison. */
   sector: string | null;
   /** Every buy rule for its type: passed, failed (with the number) or without data. */
-  rules?: { label: string; ok: boolean | null; why?: string }[];
+  rules?: { id?: string; label: string; ok: boolean | null; why?: string }[];
+  /** Ranking score (higher first): the order of the buy list. */
+  score?: number;
   /** Each health rule: passed, failed or without data. */
   healthRules: { label: string; ok: boolean | null }[];
   /** Health rules passed of those with data; null without statements. */
@@ -378,7 +380,7 @@ export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
     {
       key: "dyAvg5",
       label: "DY médio 5a",
-      title: "Média dos proventos por ação dos últimos 5 anos fechados ÷ preço de hoje",
+      title: "Média anual dos proventos por ação dos últimos 60 meses ÷ preço de hoje",
       numeric: true,
       desc: true,
       value: (r) => (r.avgCash5 !== null && r.close > 0 ? r.avgCash5 / r.close : null),
@@ -388,7 +390,7 @@ export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
       key: "bazin",
       label: "Preço teto (Bazin)",
       title:
-        "Preço em que a média de proventos dos últimos 5 anos renderia 6% ao ano (método Décio Bazin)",
+        "Preço em que a média anual de proventos dos últimos 60 meses renderia 6% ao ano (método Décio Bazin)",
       numeric: true,
       desc: true,
       value: (r) => r.bazinCeiling,

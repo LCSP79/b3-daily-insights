@@ -1919,3 +1919,12 @@ ul.why-rules {
 .why-card {
   max-width: 34rem;
 }
+
+/* Buy list shown with some rules switched off (Oportunidades). */
+.custom-rules {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 0.8125rem;
+}

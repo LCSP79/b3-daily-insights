@@ -105,13 +105,57 @@ function arrange<T extends { key: string }>(columns: T[], order: string[]): T[] 
   return keys.map((k) => byKey.get(k)!);
 }
 
+/** Rules the owner switched off in this table (remembered in this browser). */
+function parseOff(raw: string): string[] {
+  try {
+    return strings(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+function writeOff(key: string, off: string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(off));
+  } catch {
+    memoryHidden.set(key, JSON.stringify(off));
+  }
+  window.dispatchEvent(new Event(HIDDEN_EVENT));
+}
+
+/** Liquidity is applied before the analysis: switching it off would add nothing. */
+const NO_ROWS: OpportunityRow[] = [];
+const NO_RULES: { id: string; label: string }[] = [];
+const FIXED_RULES = new Set(["liquidity-stock", "liquidity-fii"]);
+
+/**
+ * The buy list again with only the rules still switched on: every asset
+ * analysed today that passes them, ordered by the same score.
+ */
+function customList(pool: OpportunityRow[], off: string[]) {
+  const passes = (r: OpportunityRow) =>
+    (r.rules ?? []).every((x) => (x.id !== undefined && off.includes(x.id)) || x.ok === true);
+  const hits = pool
+    .filter(passes)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .map((r, i) => ({ ...r, rank: i + 1 }));
+  const inList = new Set(hits.map((r) => r.ticker));
+  const held = pool
+    .filter((r) => !inList.has(r.ticker) && (r.held || Boolean(r.position)))
+    .map((r) => ({ ...r, rank: null }))
+    .sort((a, b) => a.ticker.localeCompare(b.ticker));
+  return { hits, held };
+}
+
 /**
  * Opportunities, then holdings outside the list; each part sorts on its own.
  * Filter by asset type and choose the columns (remembered in this browser).
  */
 export function OpportunitiesTable({
-  hits: allHits,
-  held: allHeld,
+  hits: listHits,
+  held: listHeld,
+  others = NO_ROWS,
+  rules = NO_RULES,
   dyYears,
   storageKey,
   defaultHidden = [],
@@ -119,6 +163,10 @@ export function OpportunitiesTable({
 }: {
   hits: OpportunityRow[];
   held: OpportunityRow[];
+  /** The rest analysed today, for the list with rules switched off. */
+  others?: OpportunityRow[];
+  /** The buy rules of this table's assets, for the rule filter. */
+  rules?: { id: string; label: string }[];
   dyYears: number[];
   /** Where this table's column choice is remembered. */
   storageKey: string;
@@ -139,6 +187,26 @@ export function OpportunitiesTable({
     () => fallback,
   );
   const layout = parseLayout(raw);
+  const offKey = `${storageKey}:regras-desligadas`;
+  const offRaw = useSyncExternalStore(
+    subscribeHidden,
+    () => (hasSaved(offKey) ? readHidden(offKey) : "[]"),
+    () => "[]",
+  );
+  const {
+    off,
+    hits: allHits,
+    held: allHeld,
+  } = useMemo(() => {
+    const ids = parseOff(offRaw).filter(
+      (id) => rules.some((r) => r.id === id) && !FIXED_RULES.has(id),
+    );
+    return ids.length === 0
+      ? { off: ids, hits: listHits, held: listHeld }
+      : { off: ids, ...customList([...listHits, ...listHeld, ...others], ids) };
+  }, [offRaw, rules, listHits, listHeld, others]);
+  const toggleRule = (id: string) =>
+    writeOff(offKey, off.includes(id) ? off.filter((k) => k !== id) : [...off, id]);
   const hidden = layout.hidden;
   const ordered = arrange(COLUMNS, layout.order);
   const saveHidden = (next: string[]) => writeLayout(storageKey, { ...layout, hidden: next });
@@ -230,6 +298,38 @@ export function OpportunitiesTable({
             ))}
           </div>
         ) : null}
+        {rules.length ? (
+          <details className="col-chooser">
+            <summary>
+              Regras{off.length ? ` (${off.length} desligada${off.length > 1 ? "s" : ""})` : ""}
+            </summary>
+            <div className="col-chooser-panel">
+              <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.75rem" }}>
+                Desmarque uma regra para ver quem entra na lista sem ela. Vale só nesta tela e neste
+                navegador; o e-mail e o Painel seguem as regras completas.
+              </p>
+              {rules.map((r) => (
+                <div key={r.id} className="col-row">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={!off.includes(r.id)}
+                      disabled={FIXED_RULES.has(r.id)}
+                      onChange={() => toggleRule(r.id)}
+                    />{" "}
+                    {r.label.replace(/^FIIs: /, "")}
+                    {FIXED_RULES.has(r.id) ? " (sempre aplicada)" : ""}
+                  </label>
+                </div>
+              ))}
+              {off.length ? (
+                <button type="button" className="link-button" onClick={() => writeOff(offKey, [])}>
+                  Ligar todas as regras
+                </button>
+              ) : null}
+            </div>
+          </details>
+        ) : null}
         <details className="col-chooser">
           <summary>Colunas{hidden.length ? ` (${hidden.length} ocultas)` : ""}</summary>
           <div className="col-chooser-panel">
@@ -291,6 +391,18 @@ export function OpportunitiesTable({
           </div>
         </details>
       </div>
+      {off.length ? (
+        <p className="custom-rules">
+          Lista personalizada: {allHits.length} passam sem{" "}
+          {off.length === 1 ? "a regra" : `${off.length} regras`} desligada
+          {off.length > 1 ? "s" : ""} (
+          {off.map((id) => rules.find((r) => r.id === id)?.label.replace(/^FIIs: /, "")).join("; ")}
+          ).{" "}
+          <button type="button" className="link-button" onClick={() => writeOff(offKey, [])}>
+            Voltar às regras completas
+          </button>
+        </p>
+      ) : null}
       <MobileSort
         options={columns
           .filter((c) => c.key !== "why")

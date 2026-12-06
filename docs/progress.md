@@ -118,3 +118,7 @@ Stock cards now show the analysts' target prices found in recent news: the media
 ### Same card on both pages (06/12/2026)
 
 The cards for stocks and FIIs now look the same on the Painel and on Oportunidades. The Painel's version adds the position, and both show the buy signal, the reference prices (Bazin, Graham, the houses), the alerts, six returns and the full analysis. Oportunidades also gained a filter to see only the buy list or only what you hold, and the Painel no longer gets wider than the phone screen.
+
+### Bazin over 60 months, and a rule filter (06/12/2026)
+
+The Bazin ceiling now uses the average yearly proventos of the last 60 months up to today, instead of the last five closed years, so this year's payments count straight away (owner's choice). In Oportunidades, a new "Regras" menu lets you switch rules off and see which stocks or FIIs would join the list without them; it only changes that screen, in that browser. Liquidity stays on because only liquid assets are analysed.

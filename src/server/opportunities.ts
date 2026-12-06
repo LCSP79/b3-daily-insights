@@ -170,7 +170,7 @@ export interface DipRow extends DipResult {
    */
   dyByYear: (number | null)[];
   /**
-   * Average cash per share over the last 5 closed years, the Bazin ceiling
+   * Average yearly cash per share over the last 60 months, the Bazin ceiling
    * price (that average ÷ 6%) and the margin of the current price to it.
    */
   avgCash5: number | null;
@@ -334,7 +334,7 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
           years: [],
           yearEnds: [],
           close,
-          thisYear,
+          asOf: sessionDate,
         }).avgCash5
       : null;
     const m: DipMetrics = {
@@ -467,7 +467,7 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
         years: dyYears,
         yearEnds: dyYears.map((_, i) => yearEnd(i)),
         close: x.metrics.close,
-        thisYear,
+        asOf: sessionDate,
       });
       x.avgCash5 = r.avgCash5;
       x.bazinCeiling = r.avgCash5 / BAZIN_YIELD;
@@ -542,7 +542,7 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
 }
 
 /** Bump when the screen's output changes shape or rules, to drop cached copies. */
-const SCREEN_VERSION = 2;
+const SCREEN_VERSION = 3;
 
 /**
  * The screen for a session, computed once and kept in the database: the
@@ -657,7 +657,7 @@ export async function stockValuations(
           years: [],
           yearEnds: [],
           close,
-          thisYear,
+          asOf: sessionDate,
         }).avgCash5
       : null;
     const cvm = cvmOf(t);

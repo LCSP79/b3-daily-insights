@@ -164,10 +164,28 @@ describe("dividend history in today's share basis", () => {
         { date: "2026-12-04", close: 15 },
       ],
       close: 15,
-      thisYear: 2026,
+      asOf: "2026-12-04",
     });
     expect(r.dyByYear).toEqual([0.05, 0, 0.05, 0]);
     expect(r.avgCash5).toBeCloseTo((1 + 1) / 5, 9);
+  });
+
+  it("averages the last 60 months, this year's payments included", async () => {
+    const { historyYields } = await import("@/core/dip");
+    const r = historyYields({
+      cash: [
+        { d: "2021-12-03", v: 9 }, // just over 60 months ago: left out
+        { d: "2021-12-06", v: 1 },
+        { d: "2026-11-18", v: 2 }, // this year counts
+        { d: "2026-12-10", v: 5 }, // after today: left out
+      ],
+      shareEvents: [],
+      years: [],
+      yearEnds: [],
+      close: 10,
+      asOf: "2026-12-04",
+    });
+    expect(r.avgCash5).toBeCloseTo((1 + 2) / 5, 9);
   });
 
   it("returns null for a year without a closing price", async () => {
@@ -178,7 +196,7 @@ describe("dividend history in today's share basis", () => {
       years: [2025],
       yearEnds: [null],
       close: 10,
-      thisYear: 2026,
+      asOf: "2026-12-04",
     });
     expect(r.dyByYear).toEqual([null]);
   });

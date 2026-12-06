@@ -95,7 +95,7 @@ B3's company "supplement" keeps only about 12 months of cash distributions (prob
 
 ## Bazin ceiling is a rule and drives the stock ranking (2026-12-06)
 
-Owner's choice: stocks must trade below Décio Bazin's ceiling price (average cash per share of the last 5 closed years ÷ 6%, in today's share basis). Stock score = margin to the ceiling + fall from the 52-week high; FIIs keep fall + DY 12m.
+Owner's choice: stocks must trade below Décio Bazin's ceiling price (average yearly cash per share ÷ 6%, in today's share basis; since 06/12/2026 the average covers the last 60 months up to today instead of the last 5 closed years, so the current year's payments count). Stock score = margin to the ceiling + fall from the 52-week high; FIIs keep fall + DY 12m.
 
 ## Graham, EV/EBIT and the magic formula (informative only)
 
