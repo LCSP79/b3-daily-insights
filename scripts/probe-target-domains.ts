@@ -1,56 +1,29 @@
 /**
- * Spike: why does Cury (CURY) come back with no cash history from B3?
- * Prints the company lookup and the cash-dividend list for a few issuers.
+ * Spike: which corporate events does B3 list for Localiza (RENT3) in the
+ * last year? The app's adjusted price shows a 15% fall where the market
+ * shows 48%: look for a split, bonus or cash amount that would explain it.
  */
-import { cashDividendsUrl, fetchCompany, initialCompaniesUrl } from "../src/server/b3-history";
-
-const BASE = "https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall";
-const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64");
-
-async function raw(url: string) {
-  const res = await fetch(url, { headers: { accept: "application/json" } });
-  const t = await res.text();
-  return `${res.status} ${t.slice(0, 600)}`;
-}
+import { cashDividendsUrl, fetchCompany } from "../src/server/b3-history";
+import { fetchSupplement } from "../src/server/b3-events";
 
 async function main() {
-  for (const code of ["CURY"]) {
-    console.log(`\n=== ${code}`);
-    console.log("initial:", await raw(initialCompaniesUrl(code)));
-    const c = await fetchCompany(code);
-    console.log("company:", JSON.stringify(c));
-    if (c) {
-      console.log("cash p1:", await raw(cashDividendsUrl(c.tradingName, 1)));
-      // Variants of the name B3 might use.
-      for (const name of [
-        "CURY S.A.",
-        "CURY S.A",
-        "CURY SA",
-        "CURY S A",
-        "CURY S/A ",
-        "CURY CONSTRUTORA",
-        "CURY CONSTRUTORA E INCORPORADORA S.A.",
-        encodeURIComponent(c.tradingName),
-      ])
-        console.log(`cash «${name}»:`, (await raw(cashDividendsUrl(name, 1))).slice(0, 200));
-      // The supplement page (12 months) and the detail page, by issuer code.
+  const c = await fetchCompany("RENT");
+  console.log("company:", JSON.stringify(c));
+  if (c) {
+    const res = await fetch(cashDividendsUrl(c.tradingName, 1), {
+      headers: { accept: "application/json" },
+    });
+    let body: unknown = JSON.parse(await res.text());
+    if (typeof body === "string") body = JSON.parse(body);
+    const rows = (body as { results?: Record<string, string>[] }).results ?? [];
+    console.log("cash list since 2025:");
+    for (const r of rows.filter((r) => (r.lastDatePriorEx ?? "").slice(6) >= "2025"))
       console.log(
-        "supplement:",
-        (
-          await raw(
-            `${BASE}/GetListedSupplementCompany/${b64({ issuingCompany: code, language: "pt-br" })}`,
-          )
-        ).slice(0, 400),
+        `  ${r.lastDatePriorEx} ${r.typeStock} ${r.corporateAction} ${r.valueCash} price-before ${r.closingPricePriorExDate}`,
       );
-      console.log(
-        "detail:",
-        (await raw(`${BASE}/GetDetail/${b64({ codeCVM: c.codeCVM, language: "pt-br" })}`)).slice(
-          0,
-          400,
-        ),
-      );
-    }
   }
+  const sup = await fetchSupplement("RENT", "company");
+  console.log("supplement:", JSON.stringify(sup).slice(0, 4000));
 }
 
 main().catch((e) => {
