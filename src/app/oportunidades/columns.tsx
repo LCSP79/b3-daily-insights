@@ -359,6 +359,66 @@ function fmtBench(k: BenchKey, v: number) {
   return k === "roe" || k === "netMargin" ? formatPct(v) : k === "pvp" ? x2(v) : x1(v);
 }
 
+/*
+ * What a value means, shown under the formula when hovering a column title:
+ * which side is good, against the list's rule or the sector and market
+ * medians. Owner's request (06/12/2026).
+ */
+const PEERS =
+  "Embaixo do número: mediana do setor e do mercado. Ponto verde = melhor que os dois; amarelo = entre eles; vermelho = pior que os dois.";
+const MEANING: Record<string, string> = {
+  rank: "1 = melhor nota: maior margem até o teto de Bazin somada à maior queda (FIIs: queda + DY 12m).",
+  close: "Último fechamento na B3.",
+  drawdown52w:
+    "Mais negativo = caiu mais. A lista pede queda de 20% ou mais (FIIs: 10%). Queda grande pode ser oportunidade ou problema na empresa: veja os múltiplos e a saúde.",
+  vsBenchmark:
+    "Negativo = caiu mais que o Ibovespa (BOVA11) no mesmo período. Abaixo de −10 p.p. a queda é da própria empresa, não do mercado: vale entender o motivo. Positivo = caiu menos que o mercado.",
+  newLowLast5:
+    '"ok" = parou de fazer novas mínimas (a queda perdeu força). Sem freio, o preço ainda está caindo e pode ficar mais barato.',
+  dividendYield12m:
+    "Acima de 5% passa na regra (6% é a referência de Bazin). Muito acima da média pode ser provento extraordinário, que não se repete.",
+  dyAvg5:
+    "Acima de 6% = o preço de hoje já está abaixo do teto de Bazin. Compare com o DY 12m: se o 12m está bem maior, o último ano foi fora do normal.",
+  regularity:
+    "Quanto mais perto do total, mais regular. Ações precisam de 4 dos 5 anos; FIIs, todos os 12 meses.",
+  avgVolume20d:
+    "Mais volume = mais fácil comprar e vender sem mexer no preço. A lista pede R$ 10 mi/dia (FIIs: R$ 2 mi).",
+  bazin:
+    "Preço de hoje abaixo do teto = barata pelo critério de dividendos (regra da lista). Acima = cara por esse critério.",
+  bazinMargin:
+    "Positivo = o preço está abaixo do teto (margem de segurança). Negativo = acima do teto; não passa na regra.",
+  graham:
+    "Preço de hoje abaixo do preço justo = barata por lucro e patrimônio. Não vale para empresas com prejuízo ou patrimônio negativo.",
+  grahamUpside:
+    "Positivo = espaço até o preço justo de Graham; quanto maior, mais barata. Negativo = acima do preço justo.",
+  targetMedian:
+    "Acima do preço de hoje = as casas veem potencial de alta. Abaixo = veem o preço atual como caro. Poucas casas ou alvos antigos valem menos.",
+  pl: `Quantos anos de lucro pagam o preço. Mais baixo = mais barata; negativo = prejuízo. ${PEERS}`,
+  plAvg5:
+    "P/L de hoje abaixo desta média = barata em relação a ela mesma (regra da lista). Acima = mais cara que o normal dela.",
+  pvp: `Abaixo de 1 = o mercado paga menos que o patrimônio contábil. Mais baixo = mais barata, mas pode refletir retorno fraco. ${PEERS}`,
+  evEbitda: `Mais baixo = mais barata, já contando a dívida. ${PEERS}`,
+  evEbit: `Mais baixo = mais barata. Melhor que EV/EBITDA para empresas com muita depreciação. ${PEERS}`,
+  magic:
+    "Posição entre as ações analisadas (1 = melhor): junta EV/EBIT baixo e ROE alto. Quanto menor, melhor a combinação de barata e rentável.",
+  health:
+    "Regras de saúde cumpridas, das que têm dados. Todas cumpridas = lucro, retorno, dívida, margem e P/L em ordem.",
+  roe: `Mais alto = a empresa gera mais lucro com o capital dos sócios. A lista pede 10% ou mais. ${PEERS}`,
+  netDebtEbitda: `Mais baixo = menos endividada; negativo = tem mais caixa que dívida. A lista aceita até 2,5. ${PEERS}`,
+  netMargin: `Mais alta = fica mais lucro de cada real vendido. A lista não aceita queda de mais de 1/3 sobre a média de 3 anos. ${PEERS}`,
+  why: "Regras em que o ativo não passou, com o número de cada uma.",
+};
+const RETURN_MEANING =
+  "Retorno total (preço + proventos). Positivo = subiu; negativo = caiu. Compare com a queda da máxima para ver se já está se recuperando.";
+const DY_YEAR_MEANING =
+  "Acima de 6% = pagou acima da referência de Bazin naquele ano. Anos muito diferentes dos outros indicam proventos extraordinários.";
+
+function meaningOf(key: string): string | undefined {
+  if (key.startsWith("return")) return RETURN_MEANING;
+  if (key.startsWith("dy-")) return DY_YEAR_MEANING;
+  return MEANING[key];
+}
+
 export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
   const thisYear = dyYears.at(-1);
   const years: Column[] = dyYears.map((y, i) => ({
@@ -535,7 +595,10 @@ export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
   for (const [group, keys] of order)
     for (const k of keys) {
       const c = all.get(k);
-      if (c) out.push({ ...c, group });
+      if (c) {
+        const m = meaningOf(c.key);
+        out.push({ ...c, group, title: [c.title, m].filter(Boolean).join("\n\n") || undefined });
+      }
     }
   // Anything not placed above keeps its place at the end.
   for (const c of all.values()) if (!out.some((o) => o.key === c.key)) out.push(c);

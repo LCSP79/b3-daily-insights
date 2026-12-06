@@ -122,3 +122,7 @@ The cards for stocks and FIIs now look the same on the Painel and on Oportunidad
 ### Bazin over 60 months, and a rule filter (06/12/2026)
 
 The Bazin ceiling now uses the average yearly proventos of the last 60 months up to today, instead of the last five closed years, so this year's payments count straight away (owner's choice). In Oportunidades, a new "Regras" menu lets you switch rules off and see which stocks or FIIs would join the list without them; it only changes that screen, in that browser. Liquidity stays on because only liquid assets are analysed.
+
+### Column tips that say what is good (06/12/2026)
+
+Hovering a column title in Oportunidades now shows, under the formula, what the number means: which side is good, the list's threshold when there is one, and how to read the sector and market medians with the green, amber and red dots.
