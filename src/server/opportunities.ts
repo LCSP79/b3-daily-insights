@@ -6,6 +6,7 @@ import {
   evaluateDip,
   type DipFundamentals,
   historyYields,
+  magicFormulaRanks,
   lastVsAverage,
   monthsWithCash,
   type DipKind,
@@ -151,6 +152,9 @@ export interface DipRow extends DipResult {
    */
   avgCash5: number | null;
   bazinCeiling: number | null;
+  /** Position in Greenblatt's magic formula among the examined stocks (1 = best). */
+  magicRank?: number | null;
+  magicOf?: number;
 }
 
 export interface DipScreen {
@@ -358,6 +362,21 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       avgCash5,
       bazinCeiling: m.bazinCeiling,
     });
+  }
+
+  // Greenblatt's magic formula over every examined stock (informative column).
+  const magic = magicFormulaRanks(
+    results
+      .filter((x) => x.metrics.kind !== "fii")
+      .map((x) => ({
+        ticker: x.metrics.ticker,
+        evEbit: x.metrics.fund?.evEbit ?? null,
+        roe: x.metrics.fund?.roe ?? null,
+      })),
+  );
+  for (const x of results) {
+    x.magicRank = magic.get(x.metrics.ticker) ?? null;
+    x.magicOf = magic.size;
   }
 
   const hits = results.filter((x) => x.passes).sort((x, y) => y.score - x.score);

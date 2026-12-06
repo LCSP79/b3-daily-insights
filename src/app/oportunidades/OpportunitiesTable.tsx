@@ -42,6 +42,11 @@ export interface OpportunityRow {
   netDebtEbitda: number | null;
   netMargin: number | null;
   plAvg5: number | null;
+  /** Graham fair price and EV/EBIT (stocks, CVM statements). */
+  graham: number | null;
+  evEbit: number | null;
+  /** Position in Greenblatt's magic formula among the examined stocks. */
+  magic: { rank: number; of: number } | null;
   /** Health rules passed of those with data; null without statements. */
   health: { passed: number; total: number; dtRefer: string } | null;
 }
@@ -56,6 +61,8 @@ interface Column {
   render: (r: OpportunityRow) => ReactNode;
   /** First click sorts descending. */
   desc?: boolean;
+  /** Section of the analysis the column belongs to. */
+  group?: ColumnGroup;
 }
 
 const mi = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -340,11 +347,91 @@ function buildColumns(dyYears: number[]): Column[] {
         signed(r.bazinCeiling !== null && r.close > 0 ? r.bazinCeiling / r.close - 1 : null),
     },
   ];
-  const at = BASE_COLUMNS.findIndex((c) => c.key === "dividendYield12m") + 1;
-  const [dyAvg5, ...ceiling] = bazin;
-  const base = [...BASE_COLUMNS.slice(0, at), ...years, dyAvg5!, ...BASE_COLUMNS.slice(at)];
-  const afterPrice = base.findIndex((c) => c.key === "close") + 1;
-  return [...base.slice(0, afterPrice), ...ceiling, ...base.slice(afterPrice)];
+  const methods: Column[] = [
+    {
+      key: "graham",
+      label: "Preço justo (Graham)",
+      title: "√(22,5 × lucro por ação × valor patrimonial por ação), método de Benjamin Graham",
+      numeric: true,
+      desc: true,
+      value: (r) => r.graham,
+      render: (r) => (r.graham === null ? "—" : formatBRL(r.graham)),
+    },
+    {
+      key: "grahamUpside",
+      label: "Upside Graham",
+      title: "Quanto o preço justo de Graham está acima (+) ou abaixo (−) do preço de hoje",
+      numeric: true,
+      desc: true,
+      value: (r) => (r.graham !== null && r.close > 0 ? r.graham / r.close - 1 : null),
+      render: (r) => signed(r.graham !== null && r.close > 0 ? r.graham / r.close - 1 : null),
+    },
+    {
+      key: "evEbit",
+      label: "EV/EBIT",
+      title: "(Valor de mercado + dívida líquida) ÷ lucro operacional dos últimos 12 meses",
+      numeric: true,
+      value: (r) => r.evEbit,
+      render: (r) => (r.evEbit === null ? "—" : x1(r.evEbit)),
+    },
+    {
+      key: "magic",
+      label: "Fórmula Mágica",
+      title:
+        "Posição na Fórmula Mágica de Joel Greenblatt (menor EV/EBIT + maior ROE) entre as ações com liquidez; bancos e seguradoras ficam fora",
+      numeric: true,
+      value: (r) => r.magic?.rank ?? null,
+      render: (r) => (r.magic ? `${r.magic.rank}º de ${r.magic.of}` : "—"),
+    },
+  ];
+  const all = new Map([...BASE_COLUMNS, ...years, ...bazin, ...methods].map((c) => [c.key, c]));
+  // Default order follows the analysis: who it is → price against the ceiling
+  // → how far it fell → dividends → multiples → health → liquidity → verdict.
+  const order: [ColumnGroup, string[]][] = [
+    ["Ativo", ["ticker", "rank", "name", "kind"]],
+    ["Preço", ["close", "bazin", "bazinMargin", "graham", "grahamUpside"]],
+    [
+      "Queda",
+      [
+        "drawdown52w",
+        "vsBenchmark",
+        "newLowLast5",
+        "return3m",
+        "return6m",
+        "returnYtd",
+        "return12m",
+      ],
+    ],
+    ["Dividendos", ["dividendYield12m", "dyAvg5", "regularity", ...years.map((c) => c.key)]],
+    ["Múltiplos", ["pl", "plAvg5", "pvp", "evEbitda", "evEbit", "magic"]],
+    ["Saúde", ["health", "roe", "netMargin", "netDebtEbitda"]],
+    ["Liquidez", ["avgVolume20d"]],
+    ["Resultado", ["why"]],
+  ];
+  const out: Column[] = [];
+  for (const [group, keys] of order)
+    for (const k of keys) {
+      const c = all.get(k);
+      if (c) out.push({ ...c, group });
+    }
+  // Anything not placed above keeps its place at the end.
+  for (const c of all.values()) if (!out.some((o) => o.key === c.key)) out.push(c);
+  return out;
+}
+
+type ColumnGroup =
+  "Ativo" | "Preço" | "Queda" | "Dividendos" | "Múltiplos" | "Saúde" | "Liquidez" | "Resultado";
+
+/** Consecutive columns of the same section, for the header row above the titles. */
+function groupSpans(columns: Column[]) {
+  const out: { group: string; span: number }[] = [];
+  for (const c of columns) {
+    const g = c.key === "ticker" ? "" : (c.group ?? "");
+    const last = out.at(-1);
+    if (last && last.group === g) last.span++;
+    else out.push({ group: g, span: 1 });
+  }
+  return out;
 }
 
 function sortRows(rows: OpportunityRow[], col: Column | null, dir: 1 | -1) {
@@ -539,39 +626,44 @@ export function OpportunitiesTable({
             {ordered
               .filter((c) => c.key !== "ticker")
               .map((c, i, list) => (
-                <div key={c.key} className="col-row">
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={!hidden.includes(c.key)}
-                      onChange={() =>
-                        saveHidden(
-                          hidden.includes(c.key)
-                            ? hidden.filter((k) => k !== c.key)
-                            : [...hidden, c.key],
-                        )
-                      }
-                    />{" "}
-                    {c.label}
-                  </label>
-                  <span className="col-move">
-                    <button
-                      type="button"
-                      aria-label={`Mover ${c.label} para cima`}
-                      disabled={i === 0}
-                      onClick={() => step(c.key, -1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Mover ${c.label} para baixo`}
-                      disabled={i === list.length - 1}
-                      onClick={() => step(c.key, 1)}
-                    >
-                      ↓
-                    </button>
-                  </span>
+                <div key={c.key} className="col-row-wrap">
+                  {c.group && c.group !== list[i - 1]?.group ? (
+                    <p className="col-group">{c.group}</p>
+                  ) : null}
+                  <div className="col-row">
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={!hidden.includes(c.key)}
+                        onChange={() =>
+                          saveHidden(
+                            hidden.includes(c.key)
+                              ? hidden.filter((k) => k !== c.key)
+                              : [...hidden, c.key],
+                          )
+                        }
+                      />{" "}
+                      {c.label}
+                    </label>
+                    <span className="col-move">
+                      <button
+                        type="button"
+                        aria-label={`Mover ${c.label} para cima`}
+                        disabled={i === 0}
+                        onClick={() => step(c.key, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Mover ${c.label} para baixo`}
+                        disabled={i === list.length - 1}
+                        onClick={() => step(c.key, 1)}
+                      >
+                        ↓
+                      </button>
+                    </span>
+                  </div>
                 </div>
               ))}
             {hidden.length || layout.order.length ? (
@@ -597,6 +689,13 @@ export function OpportunitiesTable({
       <div className="scroll-x">
         <table className="num sortable cards">
           <thead>
+            <tr className="groups">
+              {groupSpans(columns).map((g, i) => (
+                <th key={`${g.group}-${i}`} colSpan={g.span} scope="colgroup">
+                  {g.group}
+                </th>
+              ))}
+            </tr>
             <tr>
               {columns.map((c) => (
                 <th
@@ -667,10 +766,17 @@ export function OpportunitiesTable({
 function Row({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
   return (
     <tr>
-      {columns.map((c) => (
+      {columns.map((c, i) => (
         <td
           key={c.key}
-          className={c.numeric ? "n" : c.key === "why" ? "wrap" : undefined}
+          className={
+            [
+              c.numeric ? "n" : c.key === "why" ? "wrap" : "",
+              i > 1 && c.group && c.group !== columns[i - 1]?.group ? "group-start" : "",
+            ]
+              .join(" ")
+              .trim() || undefined
+          }
           data-label={c.label}
         >
           {c.render(r)}

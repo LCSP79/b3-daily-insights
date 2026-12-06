@@ -96,3 +96,11 @@ B3's company "supplement" keeps only about 12 months of cash distributions (prob
 ## Bazin ceiling is a rule and drives the stock ranking (2026-12-06)
 
 Owner's choice: stocks must trade below Décio Bazin's ceiling price (average cash per share of the last 5 closed years ÷ 6%, in today's share basis). Stock score = margin to the ceiling + fall from the 52-week high; FIIs keep fall + DY 12m.
+
+## Graham, EV/EBIT and the magic formula (informative only)
+
+- **Preço justo (Graham)** = √(22,5 × LPA × VPA), from the TTM net income and the latest equity per share. Shown with the upside to today's price. Left blank when profit or equity is negative.
+- **EV/EBIT** = (market cap + net debt) ÷ TTM EBIT. Banks and insurers have no EBIT and stay blank.
+- **Fórmula Mágica** (Greenblatt): rank by lowest EV/EBIT plus rank by highest ROE (ROE stands in for ROIC, as Investidor10 and QuantBrasil do), across every stock the screen examined. Shown as "Nº de N".
+- None of them changes the approved rules or the score; they are extra columns to help the owner judge.
+- The default column order is grouped: Ativo, Preço, Queda, Dividendos, Múltiplos, Saúde, Liquidez, Resultado, with a section row above the titles. A layout the owner saved keeps its order; "Restaurar padrão" applies the new one.

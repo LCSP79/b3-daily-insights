@@ -63,6 +63,9 @@ function toRow(x: DipRow, rank: number | null): OpportunityRow {
     netDebtEbitda: m.fund?.netDebtEbitda ?? null,
     netMargin: m.fund?.netMargin ?? null,
     plAvg5: m.fund?.plAvg5 ?? null,
+    graham: m.fund?.graham ?? null,
+    evEbit: m.fund?.evEbit ?? null,
+    magic: x.magicRank ? { rank: x.magicRank, of: x.magicOf ?? 0 } : null,
     health: m.fund
       ? {
           passed: HEALTH_RULES.filter(
@@ -134,6 +137,10 @@ async function Oportunidades() {
             "dyAvg5",
             "bazin",
             "bazinMargin",
+            "graham",
+            "grahamUpside",
+            "evEbit",
+            "magic",
             "pl",
             "plAvg5",
             "evEbitda",

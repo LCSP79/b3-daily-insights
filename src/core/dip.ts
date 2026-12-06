@@ -55,6 +55,8 @@ export interface DipFundamentals {
   pl: number | null;
   pvp: number | null;
   evEbitda: number | null;
+  evEbit: number | null;
+  graham: number | null;
   roe: number | null;
   netDebtEbitda: number | null;
   netMargin: number | null;
@@ -374,4 +376,25 @@ export function historyYields(input: HistoryYieldsInput) {
     return (perYear.get(y) ?? 0) / (end.close / factorAfter(end.date));
   });
   return { avgCash5, dyByYear };
+}
+
+/**
+ * Joel Greenblatt's magic formula, with ROE for the return on capital (as
+ * Investidor10 and QuantBrasil do when ROIC is not at hand): rank by lowest
+ * EV/EBIT and by highest ROE, add the two positions, lowest sum first.
+ * Banks and insurers (no EBIT) and companies without data are left out.
+ * Returns the position (1 = best) of each ticker.
+ */
+export function magicFormulaRanks(
+  items: readonly { ticker: string; evEbit: number | null; roe: number | null }[],
+): Map<string, number> {
+  const ok = items.filter(
+    (i): i is { ticker: string; evEbit: number; roe: number } =>
+      i.evEbit !== null && i.evEbit > 0 && i.roe !== null,
+  );
+  const byEv = [...ok].sort((a, b) => a.evEbit - b.evEbit).map((i) => i.ticker);
+  const byRoe = [...ok].sort((a, b) => b.roe - a.roe).map((i) => i.ticker);
+  const score = (t: string) => byEv.indexOf(t) + byRoe.indexOf(t);
+  const ordered = [...ok].sort((a, b) => score(a.ticker) - score(b.ticker) || a.evEbit - b.evEbit);
+  return new Map(ordered.map((i, k) => [i.ticker, k + 1]));
 }
