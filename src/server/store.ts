@@ -726,7 +726,8 @@ export async function loadManualReceivables(db: Db) {
   return db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables).find().toArray();
 }
 
-export const CASH_HISTORY_VERSION = 4;
+// 5: every page read (a second share class used to be cut off).
+export const CASH_HISTORY_VERSION = 5;
 
 /** Years with cash proventos per issuer code, where the long history is loaded. */
 export async function getCashYears(db: Db, codes: readonly string[]) {
