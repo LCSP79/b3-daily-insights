@@ -455,6 +455,30 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                   ],
                 };
               })}
+              // Total first, as in the positions table; cash and proventos below.
+              pinnedTop={
+                d.fixedIncome.length
+                  ? [
+                      {
+                        key: "total",
+                        className: "sub total",
+                        sort: [],
+                        cells: [
+                          "Total da renda fixa",
+                          "",
+                          "",
+                          "",
+                          "",
+                          formatBRL(d.fixedIncomeTotal),
+                          formatSignedBRL(d.fixedIncome.reduce((s, f) => s + f.dayGain, 0)),
+                          formatSignedBRL(monthGain),
+                          monthBase ? formatPct2(monthGain / monthBase) : "—",
+                          monthBase ? formatPct2(monthNet / monthBase) : "—",
+                        ],
+                      },
+                    ]
+                  : []
+              }
               pinnedBottom={[
                 ...(d.cash > 0
                   ? [
@@ -513,27 +537,6 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
                           "",
                           "",
                           "",
-                        ],
-                      },
-                    ]
-                  : []),
-                ...(d.fixedIncome.length
-                  ? [
-                      {
-                        key: "total",
-                        className: "sub",
-                        sort: [],
-                        cells: [
-                          "Total da renda fixa",
-                          "",
-                          "",
-                          "",
-                          "",
-                          formatBRL(d.fixedIncomeTotal),
-                          formatSignedBRL(d.fixedIncome.reduce((s, f) => s + f.dayGain, 0)),
-                          formatSignedBRL(monthGain),
-                          monthBase ? formatPct2(monthGain / monthBase) : "—",
-                          monthBase ? formatPct2(monthNet / monthBase) : "—",
                         ],
                       },
                     ]
