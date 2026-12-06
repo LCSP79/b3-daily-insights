@@ -687,7 +687,7 @@ export function OpportunitiesTable({
         onChange={(v, dir) => setSort({ key: v, dir })}
       />
       <div className="scroll-x">
-        <table className="num sortable cards">
+        <table className="num sortable opp-table">
           <thead>
             <tr className="groups">
               {groupSpans(columns).map((g, i) => (
@@ -759,7 +759,159 @@ export function OpportunitiesTable({
           </tbody>
         </table>
       </div>
+      <div className="opp-cards">
+        {top.length === 0 ? (
+          <p className="muted">
+            Nenhum ativo passou em todas as regras{kinds.length ? " nesse filtro" : " hoje"}.
+          </p>
+        ) : null}
+        {top.map((r) => (
+          <OppCard key={r.ticker} r={r} columns={columns} />
+        ))}
+        {bottom.length ? (
+          <h3 className="opp-section">Já na sua carteira, fora da lista ({bottom.length})</h3>
+        ) : null}
+        {bottom.map((r) => (
+          <OppCard key={r.ticker} r={r} columns={columns} />
+        ))}
+      </div>
     </>
+  );
+}
+
+/** Keys shown in the card's header and summary, so the details skip them. */
+const CARD_SUMMARY = new Set(["ticker", "rank", "name", "kind", "close", "why", "health"]);
+
+/**
+ * Phone card: what it is and its price, then the three numbers the rules
+ * turn on (how far it fell, room to the Bazin ceiling or the yield, and the
+ * yield), flags in plain words, and the full analysis grouped by subject
+ * behind one tap.
+ */
+function OppCard({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
+  const stock = r.kind !== "fii";
+  const margin = r.bazinCeiling !== null && r.close > 0 ? r.bazinCeiling / r.close - 1 : null;
+  const avgYield = r.avgCash5 !== null && r.close > 0 ? r.avgCash5 / r.close : null;
+  const kpis: { label: string; value: ReactNode; hint: ReactNode }[] = [
+    {
+      label: "Caiu",
+      value: r.drawdown52w === null ? "—" : signed(r.drawdown52w),
+      hint: "desde a máxima de 52 semanas",
+    },
+    stock
+      ? {
+          label: "Até o preço teto",
+          value: signed(margin),
+          hint: r.bazinCeiling !== null ? `teto ${formatBRL(r.bazinCeiling)}` : "sem teto Bazin",
+        }
+      : {
+          label: "Pagou em",
+          value: r.regularity ? `${r.regularity.count}/${r.regularity.of}` : "—",
+          hint: "meses dos últimos 12",
+        },
+    {
+      label: "Dividendos 12m",
+      value: r.dividendYield12m === null ? "—" : formatPct(r.dividendYield12m),
+      hint: stock && avgYield !== null ? `média 5 anos ${formatPct(avgYield)}` : "do preço de hoje",
+    },
+  ];
+  const flags: { text: string; tone: "ok" | "warn" }[] = [];
+  if (r.held) flags.push({ text: "Na carteira", tone: "ok" });
+  if (r.health)
+    flags.push({
+      text: `Saúde ${r.health.passed}/${r.health.total}`,
+      tone: r.health.passed === r.health.total ? "ok" : "warn",
+    });
+  else if (stock) flags.push({ text: "Sem balanço", tone: "warn" });
+  if (r.specificFall) flags.push({ text: "Queda da empresa, não do mercado", tone: "warn" });
+  if (r.newLowLast5) flags.push({ text: "Nova mínima esta semana", tone: "warn" });
+
+  // The rest, grouped by subject in the order of the table's columns.
+  const groups: { group: string; cols: Column[] }[] = [];
+  for (const c of columns) {
+    if (CARD_SUMMARY.has(c.key)) continue;
+    const g = c.group ?? "Outros";
+    const last = groups.at(-1);
+    if (last && last.group === g) last.cols.push(c);
+    else groups.push({ group: g, cols: [c] });
+  }
+
+  return (
+    <article className="opp-card">
+      <header className="opp-head">
+        <div className="opp-id">
+          {r.rank !== null ? <span className="opp-rank">{r.rank}º</span> : null}
+          <div>
+            <Link href={`/ativo/${r.ticker}`} className="opp-ticker">
+              {r.ticker}
+            </Link>
+            <span className="opp-name">
+              {r.name} · {classLabel(r.kind)}
+            </span>
+          </div>
+        </div>
+        <span className="opp-price">{formatBRL(r.close)}</span>
+      </header>
+
+      <dl className="opp-kpis">
+        {kpis.map((k) => (
+          <div key={k.label}>
+            <dt>{k.label}</dt>
+            <dd>{k.value}</dd>
+            <dd className="opp-hint">{k.hint}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {flags.length ? (
+        <ul className="opp-flags">
+          {flags.map((f) => (
+            <li key={f.text}>
+              <span className={`status ${f.tone}`}>{f.text}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {r.why.length ? (
+        <p className="opp-why">
+          <strong>Por que não está na lista:</strong> {r.why.join(" · ")}
+        </p>
+      ) : null}
+
+      {groups.length ? (
+        <details className="opp-more">
+          <summary>Ver análise completa</summary>
+          {groups.map((g) => (
+            <section key={g.group}>
+              <h4>{g.group}</h4>
+              <dl className="opp-grid">
+                {g.cols
+                  .filter((c) => !c.key.startsWith("dy-"))
+                  .map((c) => (
+                    <div key={c.key} title={c.title}>
+                      <dt>{c.label}</dt>
+                      <dd>{c.render(r)}</dd>
+                    </div>
+                  ))}
+              </dl>
+              {g.cols.some((c) => c.key.startsWith("dy-")) ? (
+                <div className="opp-years" aria-label="Dividend yield por ano">
+                  {g.cols
+                    .filter((c) => c.key.startsWith("dy-"))
+                    .map((c) => (
+                      <div key={c.key} title={c.title}>
+                        <span>{c.key.slice(3)}</span>
+                        <strong>{c.render(r)}</strong>
+                      </div>
+                    ))}
+                </div>
+              ) : null}
+            </section>
+          ))}
+        </details>
+      ) : null}
+    </article>
   );
 }
 
