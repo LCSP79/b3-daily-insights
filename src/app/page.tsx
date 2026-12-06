@@ -117,13 +117,14 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
 
         <section className="card">
           <h2>
-            Por classe<small>sem contar aportes e vendas</small>
+            Por classe<small>hoje e no mês sem contar aportes e vendas</small>
           </h2>
           <PeriodReturns table={p} session={d.sessionDate} />
           <p className="muted fine">
-            Ações, FIIs, ETFs e cripto pelo fechamento, somando os proventos com data-ex no período.
-            Renda fixa pelo valor da XP corrigido pelo CDI. Saldo em conta e proventos a receber
-            ficam fora.
+            Hoje e no mês: ações, FIIs, ETFs e cripto pelo fechamento, somando os proventos com
+            data-ex no período; renda fixa pelo valor da XP corrigido pelo CDI. Vs. preço médio:
+            valor de hoje contra o custo da posição, só preço (sem proventos); na renda fixa, contra
+            o valor aplicado. Saldo em conta e proventos a receber ficam fora.
           </p>
         </section>
 

@@ -47,14 +47,20 @@ const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "
  */
 export function PeriodReturns({ table, session }: { table: PeriodTable; session: string }) {
   const month = MONTHS[Number(session.slice(5, 7)) - 1];
-  const heads: [Period, string, string][] = [
+  const heads: [Period | "vsCost", string, string][] = [
     ["day", "Hoje", `desde o fechamento de ${br(table.from.day)}`],
     ["month", "No mês", `${month} até hoje, desde o fechamento de ${br(table.from.month)}`],
-    ["year", "No ano", `desde o fechamento de ${br(table.from.year)}`],
+    [
+      "vsCost",
+      "Vs. preço médio",
+      "Valor de hoje contra o custo da posição (preço médio × quantidade; valor aplicado na renda fixa)",
+    ],
   ];
   return (
     <table className="period-returns">
-      <caption className="sr-only">Resultado por classe de ativo: hoje, no mês e no ano</caption>
+      <caption className="sr-only">
+        Resultado por classe de ativo: hoje, no mês e contra o preço médio
+      </caption>
       <thead>
         <tr>
           <th scope="col">Classe</th>
@@ -73,7 +79,7 @@ export function PeriodReturns({ table, session }: { table: PeriodTable; session:
           </th>
           <Cell r={table.total.day} />
           <Cell r={table.total.month} />
-          <Cell r={table.total.year} />
+          <Cell r={table.total.vsCost} />
         </tr>
         {table.classes.map((c) => (
           <tr key={c.key}>
@@ -83,7 +89,7 @@ export function PeriodReturns({ table, session }: { table: PeriodTable; session:
             </th>
             <Cell r={c.day} />
             <Cell r={c.month} />
-            <Cell r={c.year} />
+            <Cell r={c.vsCost} />
           </tr>
         ))}
       </tbody>

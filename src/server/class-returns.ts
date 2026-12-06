@@ -31,6 +31,8 @@ export interface ClassReturns {
   day: PeriodResult;
   month: PeriodResult;
   year: PeriodResult;
+  /** Today's value against what the position cost (average price × units; applied amount for renda fixa). */
+  vsCost: PeriodResult;
 }
 
 export interface PeriodTable {
@@ -199,10 +201,26 @@ export async function buildClassReturns(
         k === "fixed_income"
           ? lots.reduce((s, l) => s + (lotValueAt(l, session, opts.cdi) ?? 0), 0)
           : value(atEnd, session, k);
+      const cost =
+        k === "fixed_income"
+          ? lots.reduce(
+              (s, l) =>
+                s + (l.principal ?? lotValueAt(l, l.applicationDate ?? session, opts.cdi) ?? 0),
+              0,
+            )
+          : atEnd
+              .filter((p) => classByTicker.get(p.ticker) === k)
+              .reduce((s, p) => s + p.costBasis, 0);
+      const vsCost: PeriodResult = {
+        gain: endValue - cost,
+        pct: cost > 0.01 ? endValue / cost - 1 : null,
+        base: cost,
+      };
       return {
         key: k,
         label: RETURN_CLASS_LABELS[k],
         value: endValue,
+        vsCost,
         day: r("day"),
         month: r("month"),
         year: r("year"),
@@ -218,6 +236,7 @@ export async function buildClassReturns(
       day: sumResults(classes.map((c) => c.day)),
       month: sumResults(classes.map((c) => c.month)),
       year: sumResults(classes.map((c) => c.year)),
+      vsCost: sumResults(classes.map((c) => c.vsCost)),
     },
   };
 }
