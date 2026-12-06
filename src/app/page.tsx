@@ -3,14 +3,23 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
-import { formatBRL, formatDate, formatPct, formatSignedBRL, formatSignedPct } from "@/core/format";
+import {
+  classLabel,
+  formatBRL,
+  formatDate,
+  formatPct,
+  formatSignedBRL,
+  formatSignedPct,
+} from "@/core/format";
 import { DISCLAIMER } from "@/core/digest";
-import { loadAnalysis } from "@/server/opportunity-rows";
+import { loadAnalysis, stubRow } from "@/server/opportunity-rows";
 import { buildDashboard, MONTHLY_COST_AUD, RESERVE_ALERT_MONTHS } from "@/server/portfolio";
 import { Nav } from "@/components/Nav";
 import { Allocation } from "@/components/Allocation";
 import { MonthlyEvolution } from "@/components/MonthlyEvolution";
 import { HoldingsTable } from "@/components/HoldingsTable";
+import { OpportunitiesTable } from "@/app/oportunidades/OpportunitiesTable";
+import type { OpportunityRow } from "@/app/oportunidades/columns";
 import { SortableTable } from "@/components/SortableTable";
 import { monthLabel } from "@/components/chart-utils";
 import { lastClosedMonthLabel } from "@/core/fixed-income";
@@ -82,6 +91,56 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const analysis = Object.fromEntries(
     [...(a?.rows ?? new Map())].filter(([t]) => d.holdings.rows.some((r) => r.ticker === t)),
   );
+  // One box per asset class. Stocks and units together, with the whole
+  // Oportunidades analysis after the position (owner's request, 06/12/2026).
+  const isStock = (c: string) => c === "stock" || c === "unit";
+  const present = h.byClass.map((c) => c.assetClass);
+  const stockPositions = h.rows.filter((r) => isStock(r.assetClass));
+  const stockTotal = stockPositions.reduce((s, r) => s + r.marketValue, 0);
+  const byTicker = new Map<string, typeof stockPositions>();
+  for (const r of stockPositions) byTicker.set(r.ticker, [...(byTicker.get(r.ticker) ?? []), r]);
+  const stockRows: OpportunityRow[] = [...byTicker].map(([ticker, ps]) => {
+    const first = ps[0]!;
+    const ex = d.positionExtras[`${first.account}|${ticker}`];
+    const quantity = ps.reduce((s, r) => s + r.quantity, 0);
+    const costBasis = ps.reduce((s, r) => s + r.costBasis, 0);
+    const marketValue = ps.reduce((s, r) => s + r.marketValue, 0);
+    const pnl = ps.every((r) => r.pnl !== null) ? marketValue - costBasis : null;
+    const base =
+      analysis[ticker] ??
+      stubRow(ticker, first.assetClass, first.close ?? 0, {
+        bazin: ex?.bazin ?? null,
+        graham: ex?.graham ?? null,
+        targets: ex?.targets ?? null,
+      });
+    return {
+      ...base,
+      held: false,
+      position: null,
+      holding: {
+        quantity,
+        avgCost: quantity > 0 ? costBasis / quantity : 0,
+        close: first.close,
+        marketValue,
+        costBasis,
+        weight: stockTotal > 0 ? marketValue / stockTotal : 0,
+        pnl,
+        pnlPct: pnl !== null && costBasis > 0 ? pnl / costBasis : null,
+        income: ps.reduce((s, r) => s + r.incomeReceived, 0),
+        yieldOnCost: ex?.yieldOnCost ?? null,
+        dayChangeValue: ps.some((r) => r.dayChangeValue !== null)
+          ? ps.reduce((s, r) => s + (r.dayChangeValue ?? 0), 0)
+          : null,
+        dayChangePct: first.dayChangePct,
+      },
+    };
+  });
+  const classValue = (classes: string[]) =>
+    h.rows.filter((r) => classes.includes(r.assetClass)).reduce((s, r) => s + r.marketValue, 0);
+  const boxSubtitle = (classes: string[]) => {
+    const v = classValue(classes);
+    return `${formatBRL(v)} · ${d.total > 0 ? formatPct(v / d.total) : "—"} do patrimônio · fechamento de ${formatDate(h.sessionDate)}`;
+  };
   const p = d.periods;
   const daysTo = (date?: string) => daysBetween(d.sessionDate, date);
   const cdiDayDate = p.cdiDay;
@@ -387,19 +446,42 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           )}
         </section>
 
-        <section className="card" style={{ gridColumn: "1 / -1" }}>
-          <h2>
-            Ações, FIIs, ETFs e cripto<small>fechamento de {formatDate(h.sessionDate)}</small>
-          </h2>
-          <HoldingsTable
-            rows={h.rows}
-            classes={h.byClass.map((c) => c.assetClass)}
-            extras={d.positionExtras}
-            analysis={analysis}
-            dyYears={a?.screen.dyYears}
-            benchmarks={a?.screen.benchmarks}
-          />
-        </section>
+        {stockRows.length ? (
+          <section className="card" style={{ gridColumn: "1 / -1" }}>
+            <h2>
+              {present.includes("unit") && present.includes("stock") ? "Ações e units" : "Ações"}
+              <small>{boxSubtitle(["stock", "unit"])}</small>
+            </h2>
+            <OpportunitiesTable
+              mode="holdings"
+              hits={stockRows}
+              held={[]}
+              dyYears={a?.screen.dyYears ?? []}
+              benchmarks={a?.screen.benchmarks}
+              storageKey="painel:acoes:colunas"
+            />
+          </section>
+        ) : null}
+
+        {present
+          .filter((c) => !isStock(c))
+          .map((cls) => (
+            <section key={cls} className="card" style={{ gridColumn: "1 / -1" }}>
+              <h2>
+                {classLabel(cls)}
+                <small>{boxSubtitle([cls])}</small>
+              </h2>
+              <HoldingsTable
+                single
+                rows={h.rows.filter((r) => r.assetClass === cls)}
+                classes={[cls]}
+                extras={d.positionExtras}
+                analysis={analysis}
+                dyYears={a?.screen.dyYears}
+                benchmarks={a?.screen.benchmarks}
+              />
+            </section>
+          ))}
 
         {d.fixedIncome.length || d.cash || d.receivables.length ? (
           <section className="card" style={{ gridColumn: "1 / -1" }}>

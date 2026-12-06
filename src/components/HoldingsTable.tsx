@@ -74,6 +74,8 @@ interface Props {
   extras?: Record<string, PositionExtra>;
   /** Class display order. */
   classes: string[];
+  /** One class only (its own box on the Painel): no type filter, shorter note. */
+  single?: boolean;
 }
 
 /**
@@ -87,6 +89,7 @@ export function HoldingsTable({
   analysis = {},
   dyYears = [],
   benchmarks,
+  single = false,
 }: Props) {
   const stockColumns = useMemo(() => buildColumns(dyYears, benchmarks), [dyYears, benchmarks]);
   const fiiColumns = useMemo(
@@ -154,25 +157,27 @@ export function HoldingsTable({
   return (
     <>
       <div className="filters">
-        <div className="toggle" role="group" aria-label="Tipo de ativo">
-          <button
-            type="button"
-            aria-pressed={selected.length === 0}
-            onClick={() => setSelected([])}
-          >
-            Todos
-          </button>
-          {classes.map((c) => (
+        {single ? null : (
+          <div className="toggle" role="group" aria-label="Tipo de ativo">
             <button
-              key={c}
               type="button"
-              aria-pressed={selected.includes(c)}
-              onClick={() => toggleClass(c)}
+              aria-pressed={selected.length === 0}
+              onClick={() => setSelected([])}
             >
-              {classLabel(c)}
+              Todos
             </button>
-          ))}
-        </div>
+            {classes.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={selected.includes(c)}
+                onClick={() => toggleClass(c)}
+              >
+                {classLabel(c)}
+              </button>
+            ))}
+          </div>
+        )}
         {sort ? (
           <button type="button" className="link-button" onClick={() => setSort(null)}>
             Agrupar por tipo
@@ -320,6 +325,7 @@ export function HoldingsTable({
                         graham: extraOf(r)?.graham ?? null,
                         targets: extraOf(r)?.targets ?? null,
                       }}
+                      weightLabel={single ? `em ${classLabel(r.assetClass)}` : undefined}
                       position={{
                         quantity: r.quantity,
                         avgCost: r.avgCost,
@@ -340,15 +346,23 @@ export function HoldingsTable({
           );
         })}
       </div>
-      <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
-        &quot;C/ proventos&quot; soma ao resultado os proventos com data-com desde a compra, pagos
-        ou a receber (brutos). Marque um ou mais tipos (clique de novo para desmarcar). Peso em
-        relação ao que está filtrado. Clique no título de uma coluna para ordenar. Teto Bazin e
-        preço justo Graham (só ações): o % embaixo é quanto estão acima (+) ou abaixo (−) do preço
-        de hoje. No celular, Dia/Mês/Ano/12m é a variação do ativo (preço ajustado por proventos),
-        não da sua posição. Toque no subtotal de um tipo para esconder ou mostrar as posições dele
-        (no Total, todas de uma vez).
-      </p>
+      {single ? (
+        <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
+          &quot;C/ proventos&quot; soma ao resultado os proventos com data-com desde a compra, pagos
+          ou a receber (brutos). Peso dentro de {classLabel(classes[0] ?? "")}. Clique no título de
+          uma coluna para ordenar; toque no subtotal para esconder ou mostrar as posições.
+        </p>
+      ) : (
+        <p className="muted" style={{ fontSize: "0.8125rem", margin: "0.5rem 0 0" }}>
+          &quot;C/ proventos&quot; soma ao resultado os proventos com data-com desde a compra, pagos
+          ou a receber (brutos). Marque um ou mais tipos (clique de novo para desmarcar). Peso em
+          relação ao que está filtrado. Clique no título de uma coluna para ordenar. Teto Bazin e
+          preço justo Graham (só ações): o % embaixo é quanto estão acima (+) ou abaixo (−) do preço
+          de hoje. No celular, Dia/Mês/Ano/12m é a variação do ativo (preço ajustado por proventos),
+          não da sua posição. Toque no subtotal de um tipo para esconder ou mostrar as posições dele
+          (no Total, todas de uma vez).
+        </p>
+      )}
     </>
   );
 }

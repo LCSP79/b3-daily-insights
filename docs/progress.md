@@ -138,3 +138,9 @@ The Painel's "Resultado sobre o que você aportou" box now opens a breakdown: th
 ### Market value, beta, RSI and a CSV export (06/12/2026)
 
 Oportunidades gained three columns: the company's market value, its beta against the Ibovespa over two years (how much it swings with the market) and the 14-day relative strength index (whether it rose or fell too fast). The day's whole analysis can also be exported as CSV through the "Screen export" workflow, run by hand on GitHub. It holds public market figures only, nothing about the owner's holdings, because the repository and its logs are public. The export feeds a statistical study of other strategies' picks (first: Investing's "Ações Baratas do Brasil").
+
+### One box per asset class, and the "Qualidade na queda" flag (06/12/2026)
+
+The Painel now shows each asset class in its own box (Ações, FIIs, ETFs, Cripto), each with its value and share of the patrimônio. The Ações box uses the same table as Oportunidades, with the position first (quantity, average price, value, weight, day, result, proventos) and every analysis column after it; the columns can be chosen and reordered as on Oportunidades, and on the phone each stock is the usual card.
+
+A new column, "Qualidade na queda", marks the profile that did best after Ibovespa panics in the 2010–2026 backtest: a large company (R$ 10 bi or more), paying dividends in 4 of the last 5 years, with a beta of 1 or less, that fell at least 10% from its 52-week high together with the market (no more than 10 p.p. worse than the Ibovespa). When a stock misses, the column says which criterion; the card shows a green flag when it meets all of them.

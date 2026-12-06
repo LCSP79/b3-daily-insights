@@ -5,7 +5,13 @@ import type { ReactNode } from "react";
 import { BENCH_METRICS } from "@/core/dip";
 import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
 import type { TargetSummary } from "@/core/targets";
-import { mi, signed, type Column, type OpportunityRow } from "@/app/oportunidades/columns";
+import {
+  mi,
+  qualityDip,
+  signed,
+  type Column,
+  type OpportunityRow,
+} from "@/app/oportunidades/columns";
 import { moneyShort } from "./PeriodReturns";
 import { ResearchLinks, TargetsBlock } from "./Targets";
 
@@ -100,6 +106,8 @@ export function AssetCard(props: {
   kind?: string;
   returns?: ReturnsView | null;
   fallback?: { bazin: number | null; graham: number | null; targets: TargetSummary | null };
+  /** What the position's weight is a share of (e.g. "das ações"). */
+  weightLabel?: string;
 }) {
   const { r, position: p } = props;
   const ticker = r?.ticker ?? props.ticker!;
@@ -162,12 +170,18 @@ export function AssetCard(props: {
       tone: "warn",
     });
   if (r?.newLowLast5) flags.push({ text: "Nova mínima esta semana", tone: "warn" });
+  if (r && qualityDip(r)?.ok)
+    flags.push({
+      text: "Qualidade na queda: grande, paga dividendos, caiu com o mercado",
+      tone: "ok",
+    });
 
   // The rest of the analysis, by subject, in the table's column order.
   const groups: { group: string; cols: Column[] }[] = [];
   if (r)
     for (const c of props.columns) {
-      if (IN_CARD.has(c.key)) continue;
+      // The position columns (Painel) are already the card's position KPIs.
+      if (IN_CARD.has(c.key) || c.key.startsWith("pos_")) continue;
       const g = c.group ?? "Outros";
       const last = groups.at(-1);
       if (last && last.group === g) last.cols.push(c);
@@ -195,7 +209,9 @@ export function AssetCard(props: {
         {p ? (
           <span className="pos-value">
             {formatBRL(p.marketValue)}
-            <small>{formatPct(p.weight)} da carteira</small>
+            <small>
+              {formatPct(p.weight)} {props.weightLabel ?? "da carteira"}
+            </small>
           </span>
         ) : (
           <span className="opp-price">{close !== null ? formatBRL(close) : "—"}</span>
