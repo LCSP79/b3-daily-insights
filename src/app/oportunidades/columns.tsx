@@ -842,10 +842,12 @@ export function buildColumns(
   // Default order follows the analysis: who it is → price against the ceiling
   // → how far it fell → dividends → multiples → health → liquidity → verdict.
   const order: [ColumnGroup, string[]][] = [
-    ["Ativo", ["ticker", "rank", "qualityDip", "name", "kind"]],
+    // Owner's order (06/12/2026): who it is, then size, liquidity and beta.
+    ["Ativo", ["ticker", "name", "kind"]],
     ...(opts.holdings
       ? ([["Posição", HOLDING_COLUMNS.map((c) => c.key)]] as [ColumnGroup, string[]][])
       : []),
+    ["Liquidez e risco", ["avgVolume20d", "marketCap", "beta2y"]],
     ["Preço", ["close", "bazin", "bazinMargin", "graham", "grahamUpside", "targetMedian"]],
     [
       "Queda",
@@ -854,7 +856,6 @@ export function buildColumns(
         "vsBenchmark",
         "newLowLast5",
         "rsi14",
-        "beta2y",
         "return1d",
         "return1w",
         "return1m",
@@ -868,9 +869,9 @@ export function buildColumns(
     ["Dividendos", ["dividendYield12m", "dyAvg5", "regularity", ...years.map((c) => c.key)]],
     ["Múltiplos", ["pl", "plAvg5", "pvp", "evEbitda", "evEbit", "magic"]],
     ["Saúde", ["health", "roe", "netMargin", "netDebtEbitda"]],
-    ["Liquidez", ["avgVolume20d", "marketCap"]],
-    ["Resultado", ["why"]],
+    ["Resultado", ["rank", "why"]],
   ];
+  all.delete("qualityDip");
   const out: Column[] = [];
   for (const [group, keys] of order)
     for (const k of keys) {
@@ -894,6 +895,7 @@ export type ColumnGroup =
   | "Múltiplos"
   | "Saúde"
   | "Liquidez"
+  | "Liquidez e risco"
   | "Resultado";
 
 /** Columns that mean nothing for FIIs (company statements, Bazin, past DY years). */

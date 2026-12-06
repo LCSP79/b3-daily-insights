@@ -148,3 +148,5 @@ A new column, "Qualidade na queda", marks the profile that did best after Iboves
 ### A more flexible Oportunidades (06/12/2026)
 
 The tables are now called "Oportunidades" and can show every stock (or FII) analysed that day. The "Filtro de oportunidades" menu decides which rules apply: by default "Comprar na queda" (the approved rules, the same as the email and the Painel), with shortcuts for "Qualidade na queda" (large company, dividends in 4 of 5 years, beta up to 1, fell together with the market — listed first) and "Sem regras" (everything). Any rule can be ticked or unticked. A new switch shows all stocks, only those held, or only those not held. Column choice and hiding companies work as before.
+
+Oportunidades also gained two quick filters: "Margem p/ teto > 0" (price under the Bazin ceiling) and "Regularidade" (years with proventos, from 1/5 to 5/5). The "Qualidade na queda" column left the table (the card flag and the filter rules stay), and the columns now start with the ticker and company, then liquidity, market value and beta.
