@@ -1,8 +1,16 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
+import {
+  classLabel,
+  formatBRL,
+  formatPct,
+  formatQty,
+  formatSignedBRL,
+  formatSignedPct,
+} from "@/core/format";
 import { benchVerdict, BENCH_METRICS, type BenchKey, type Benchmarks } from "@/core/dip";
 import type { TargetSummary } from "@/core/targets";
+import type { PositionView } from "@/components/AssetCard";
 
 /*
  * The Oportunidades analysis of one asset (OpportunityRow) and the columns
@@ -66,6 +74,8 @@ export interface OpportunityRow {
   rules?: { id?: string; label: string; ok: boolean | null; why?: string }[];
   /** Ranking score (higher first): the order of the buy list. */
   score?: number;
+  /** Painel: the owner's position in it (all accounts together). */
+  holding?: PositionView;
   /** Price × every share of the company (stocks, CVM share count). */
   marketCap?: number | null;
   /** Beta against BOVA11, daily returns of the last two years. */
@@ -104,6 +114,46 @@ const x1 = (v: number) => one.format(v);
 const x2 = (v: number) => two.format(v);
 const pp = (v: number) => `${v > 0 ? "+" : ""}${mi.format(v * 100)} p.p.`;
 
+/**
+ * "Qualidade na queda": the profile that did best after Ibovespa panics in
+ * the 2010–2026 backtest (owner's request, 06/12/2026) — a large company
+ * that pays dividends, with a low beta, that fell together with the market
+ * rather than for reasons of its own. Stocks only; null for FIIs.
+ */
+export const QUALITY_DIP = {
+  minMarketCap: 10e9,
+  /** Without a market value (no CVM share count): daily volume as the size proxy. */
+  minVolumeNoCap: 50e6,
+  minPaidYears: 4,
+  maxBeta: 1,
+  /** At least this fall from the 52-week high… */
+  minFall: -0.1,
+  /** …and at most this much worse than BOVA11 over the same window. */
+  maxWorseThanIndex: -0.1,
+} as const;
+
+export function qualityDip(
+  r: OpportunityRow,
+): { ok: boolean; met: number; misses: string[] } | null {
+  if (r.kind === "fii") return null;
+  const q = QUALITY_DIP;
+  const misses: string[] = [];
+  if (r.marketCap !== null && r.marketCap !== undefined) {
+    if (r.marketCap < q.minMarketCap) misses.push(`valor de mercado ${volume(r.marketCap)}`);
+  } else if (r.avgVolume20d === null || r.avgVolume20d < q.minVolumeNoCap)
+    misses.push("sem valor de mercado");
+  const paid = r.regularity && r.regularity.of === 5 ? r.regularity.count : null;
+  if (paid === null) misses.push("sem histórico de proventos");
+  else if (paid < q.minPaidYears) misses.push(`proventos em ${paid} de 5 anos`);
+  if (r.beta2y === null || r.beta2y === undefined) misses.push("sem beta");
+  else if (r.beta2y > q.maxBeta) misses.push(`beta ${x2(r.beta2y)}`);
+  if (r.drawdown52w === null) misses.push("sem queda calculada");
+  else if (r.drawdown52w > q.minFall) misses.push(`caiu só ${formatPct(-r.drawdown52w)} da máxima`);
+  if (r.vsBenchmark !== null && r.vsBenchmark < q.maxWorseThanIndex)
+    misses.push(`caiu ${pp(-r.vsBenchmark).replace("+", "")} a mais que o Ibovespa`);
+  return { ok: misses.length === 0, met: 5 - Math.min(5, misses.length), misses };
+}
+
 const BASE_COLUMNS: Column[] = [
   {
     key: "ticker",
@@ -124,6 +174,29 @@ const BASE_COLUMNS: Column[] = [
     title: "Ordem do filtro",
     value: (r) => r.rank,
     render: (r) => r.rank ?? "",
+  },
+  {
+    key: "qualityDip",
+    label: "Qualidade na queda",
+    title:
+      "Empresa grande (valor de mercado de R$ 10 bi ou mais), que pagou proventos em 4 dos últimos 5 anos, com beta de até 1 e que caiu pelo menos 10% da máxima de 52 semanas junto com o mercado (no máximo 10 p.p. a mais que o Ibovespa)",
+    numeric: false,
+    desc: true,
+    value: (r) => {
+      const q = qualityDip(r);
+      return q ? (q.ok ? 10 : q.met) : null;
+    },
+    render: (r) => {
+      const q = qualityDip(r);
+      if (!q) return "—";
+      if (q.ok) return <span className="flag-ok">✓ sim</span>;
+      return (
+        <span className="muted" title={q.misses.join("; ")}>
+          ✗ {q.misses[0]}
+          {q.misses.length > 1 ? ` (+${q.misses.length - 1})` : ""}
+        </span>
+      );
+    },
   },
   {
     key: "name",
@@ -391,6 +464,103 @@ function fmtBench(k: BenchKey, v: number) {
   return k === "roe" || k === "netMargin" ? formatPct(v) : k === "pvp" ? x2(v) : x1(v);
 }
 
+/* The owner's position (Painel): quantity, cost, value and result. */
+const brl = (v: number | null | undefined) => (v === null || v === undefined ? "—" : formatBRL(v));
+const signedBrl = (v: number | null | undefined) =>
+  v === null || v === undefined ? "—" : <span className={sign(v)}>{formatSignedBRL(v)}</span>;
+const withIncome = (r: OpportunityRow) =>
+  r.holding && r.holding.pnl !== null ? r.holding.pnl + r.holding.income : null;
+const withIncomePct = (r: OpportunityRow) => {
+  const t = withIncome(r);
+  return t === null || !r.holding || r.holding.costBasis <= 0 ? null : t / r.holding.costBasis;
+};
+export const HOLDING_COLUMNS: Column[] = [
+  {
+    key: "pos_qty",
+    label: "Qtd.",
+    numeric: true,
+    desc: true,
+    value: (r) => r.holding?.quantity ?? null,
+    render: (r) => (r.holding ? formatQty(r.holding.quantity) : "—"),
+  },
+  {
+    key: "pos_avg",
+    label: "Preço médio",
+    numeric: true,
+    value: (r) => r.holding?.avgCost ?? null,
+    render: (r) => brl(r.holding?.avgCost),
+  },
+  {
+    key: "pos_value",
+    label: "Valor",
+    numeric: true,
+    desc: true,
+    value: (r) => r.holding?.marketValue ?? null,
+    render: (r) => brl(r.holding?.marketValue),
+  },
+  {
+    key: "pos_weight",
+    label: "Peso",
+    title: "Parte desta ação no total das ações",
+    numeric: true,
+    desc: true,
+    value: (r) => r.holding?.weight ?? null,
+    render: (r) => (r.holding ? formatPct(r.holding.weight) : "—"),
+  },
+  {
+    key: "pos_day",
+    label: "No dia",
+    title: "Quanto a sua posição ganhou ou perdeu hoje, em R$",
+    numeric: true,
+    desc: true,
+    value: (r) => r.holding?.dayChangeValue ?? null,
+    render: (r) => signedBrl(r.holding?.dayChangeValue),
+  },
+  {
+    key: "pos_pnl",
+    label: "Resultado",
+    title: "Valor de hoje − custo (preço médio × quantidade), sem proventos",
+    numeric: true,
+    desc: true,
+    value: (r) => r.holding?.pnl ?? null,
+    render: (r) => signedBrl(r.holding?.pnl),
+  },
+  {
+    key: "pos_pnlPct",
+    label: "Result. %",
+    numeric: true,
+    desc: true,
+    value: (r) => r.holding?.pnlPct ?? null,
+    render: (r) => signed(r.holding?.pnlPct ?? null),
+  },
+  {
+    key: "pos_income",
+    label: "Proventos",
+    title: "Proventos com data-com desde a compra, pagos ou a receber (brutos)",
+    numeric: true,
+    desc: true,
+    value: (r) => r.holding?.income ?? null,
+    render: (r) => (r.holding && r.holding.income > 0 ? formatBRL(r.holding.income) : "—"),
+  },
+  {
+    key: "pos_total",
+    label: "C/ proventos",
+    title: "Resultado + proventos desde a compra",
+    numeric: true,
+    desc: true,
+    value: withIncome,
+    render: (r) => signedBrl(withIncome(r)),
+  },
+  {
+    key: "pos_totalPct",
+    label: "C/ prov. %",
+    numeric: true,
+    desc: true,
+    value: withIncomePct,
+    render: (r) => signed(withIncomePct(r)),
+  },
+];
+
 /*
  * What a value means, shown under the formula when hovering a column title:
  * which side is good, against the list's rule or the sector and market
@@ -446,6 +616,15 @@ const MEANING: Record<string, string> = {
   rsi14:
     "Acima de 70 = subiu rápido demais (sobrecomprada); abaixo de 30 = caiu rápido demais (sobrevendida). Entre 30 e 70 = movimento normal.",
 };
+Object.assign(MEANING, {
+  qualityDip:
+    "✓ = o perfil que mais rendeu pelo risco depois de quedas fortes do Ibovespa (backtest 2010–2026): após quedas de 20% do índice, +13% em 12 meses na média, pior caso −6%. As de qualidade que caíram bem mais que o mercado (por motivo próprio) ficaram em −1% na média. ✗ mostra o primeiro critério que falta; passe o mouse para ver todos.",
+  pos_pnl: "Positivo = a ação vale mais do que você pagou por ela. Não conta os proventos.",
+  pos_total:
+    "O que a ação já rendeu para você de verdade: a variação do preço mais os proventos recebidos ou a receber.",
+  pos_weight: "Peso alto = mais concentração nessa empresa: uma queda dela pesa mais na carteira.",
+});
+
 const RETURN_MEANING =
   "Retorno total (preço + proventos). Positivo = subiu; negativo = caiu. Compare com a queda da máxima para ver se já está se recuperando.";
 const DY_YEAR_MEANING =
@@ -457,7 +636,11 @@ function meaningOf(key: string): string | undefined {
   return MEANING[key];
 }
 
-export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
+export function buildColumns(
+  dyYears: number[],
+  bench?: Benchmarks,
+  opts: { holdings?: boolean } = {},
+): Column[] {
   const thisYear = dyYears.at(-1);
   const years: Column[] = dyYears.map((y, i) => ({
     key: `dy-${y}`,
@@ -600,12 +783,21 @@ export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
         }
       : c;
   const all = new Map(
-    [...BASE_COLUMNS, ...years, ...bazin, ...methods].map((c) => [c.key, withPeers(c)]),
+    [
+      ...BASE_COLUMNS,
+      ...years,
+      ...bazin,
+      ...methods,
+      ...(opts.holdings ? HOLDING_COLUMNS : []),
+    ].map((c) => [c.key, withPeers(c)]),
   );
   // Default order follows the analysis: who it is → price against the ceiling
   // → how far it fell → dividends → multiples → health → liquidity → verdict.
   const order: [ColumnGroup, string[]][] = [
-    ["Ativo", ["ticker", "rank", "name", "kind"]],
+    ["Ativo", ["ticker", "rank", "qualityDip", "name", "kind"]],
+    ...(opts.holdings
+      ? ([["Posição", HOLDING_COLUMNS.map((c) => c.key)]] as [ColumnGroup, string[]][])
+      : []),
     ["Preço", ["close", "bazin", "bazinMargin", "graham", "grahamUpside", "targetMedian"]],
     [
       "Queda",
@@ -646,11 +838,20 @@ export function buildColumns(dyYears: number[], bench?: Benchmarks): Column[] {
 }
 
 export type ColumnGroup =
-  "Ativo" | "Preço" | "Queda" | "Dividendos" | "Múltiplos" | "Saúde" | "Liquidez" | "Resultado";
+  | "Ativo"
+  | "Posição"
+  | "Preço"
+  | "Queda"
+  | "Dividendos"
+  | "Múltiplos"
+  | "Saúde"
+  | "Liquidez"
+  | "Resultado";
 
 /** Columns that mean nothing for FIIs (company statements, Bazin, past DY years). */
 export function fiiHidden(dyYears: readonly number[]): string[] {
   return [
+    "qualityDip",
     "newLowLast5",
     "dyAvg5",
     "bazin",

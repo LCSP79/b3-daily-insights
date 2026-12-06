@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { MobileSort } from "@/components/MobileSort";
 import { AssetCard } from "@/components/AssetCard";
-import { classLabel } from "@/core/format";
+import { classLabel, formatBRL, formatSignedBRL, formatSignedPct } from "@/core/format";
 import { issuerCode } from "@/core/corporate-events";
 import type { Benchmarks } from "@/core/dip";
 import { buildColumns, type Column, type OpportunityRow } from "./columns";
@@ -164,6 +164,7 @@ export function OpportunitiesTable({
   storageKey,
   defaultHidden = [],
   benchmarks,
+  mode = "screen",
 }: {
   hits: OpportunityRow[];
   held: OpportunityRow[];
@@ -178,9 +179,20 @@ export function OpportunitiesTable({
   defaultHidden?: string[];
   /** Sector and market medians for the multiples and health figures (stocks). */
   benchmarks?: Benchmarks;
+  /**
+   * "holdings": the Painel's stocks, one list with the owner's position
+   * (row.holding) in front of the analysis; no list filters.
+   */
+  mode?: "screen" | "holdings";
 }) {
-  const COLUMNS = useMemo(() => buildColumns(dyYears, benchmarks), [dyYears, benchmarks]);
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "rank", dir: 1 });
+  const holdings = mode === "holdings";
+  const COLUMNS = useMemo(
+    () => buildColumns(dyYears, benchmarks, { holdings }),
+    [dyYears, benchmarks, holdings],
+  );
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>(
+    holdings ? { key: "pos_value", dir: -1 } : { key: "rank", dir: 1 },
+  );
   const [kinds, setKinds] = useState<string[]>([]);
   // Which rows: everything, only the buy list, or only what the owner holds.
   const [show, setShow] = useState<"all" | "list" | "held">("all");
@@ -252,6 +264,7 @@ export function OpportunitiesTable({
   // Hidden companies leave the buy list (the rest move up); one the owner
   // holds goes to the holdings part instead of disappearing.
   const { listed, heldAll, hiddenHere } = useMemo(() => {
+    if (holdings) return { listed: allHits, heldAll: allHeld, hiddenHere: NO_ROWS };
     const out = (r: OpportunityRow) => hiddenCompanies.includes(issuerCode(r.ticker));
     const gone = allHits.filter(out);
     return {
@@ -262,7 +275,7 @@ export function OpportunitiesTable({
       ],
       hiddenHere: gone,
     };
-  }, [allHits, allHeld, hiddenCompanies]);
+  }, [allHits, allHeld, hiddenCompanies, holdings]);
   const hits = useMemo(
     () =>
       listed.filter(
@@ -295,7 +308,7 @@ export function OpportunitiesTable({
   return (
     <>
       <div className="filters">
-        {allHeld.length || allHits.some((r) => r.held || r.position) ? (
+        {!holdings && (allHeld.length || allHits.some((r) => r.held || r.position)) ? (
           <div className="toggle" role="group" aria-label="Mostrar">
             {(
               [
@@ -329,7 +342,7 @@ export function OpportunitiesTable({
             ))}
           </div>
         ) : null}
-        {rules.length ? (
+        {rules.length && !holdings ? (
           <details className="col-chooser">
             <summary>
               Regras{off.length ? ` (${off.length} desligada${off.length > 1 ? "s" : ""})` : ""}
@@ -472,6 +485,7 @@ export function OpportunitiesTable({
           </button>
         </p>
       ) : null}
+      {holdings && top.length ? <HoldingsSummary rows={top} /> : null}
       <MobileSort
         options={columns
           .filter((c) => c.key !== "why")
@@ -531,14 +545,21 @@ export function OpportunitiesTable({
             {top.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="muted">
-                  {show === "held"
-                    ? "Nenhuma ação sua está na lista de compra hoje."
-                    : `Nenhum ativo passou em todas as regras${kinds.length ? " nesse filtro" : " hoje"}.`}
+                  {holdings
+                    ? "Nenhuma ação na carteira."
+                    : show === "held"
+                      ? "Nenhuma ação sua está na lista de compra hoje."
+                      : `Nenhum ativo passou em todas as regras${kinds.length ? " nesse filtro" : " hoje"}.`}
                 </td>
               </tr>
             ) : null}
             {top.map((r) => (
-              <Row key={r.ticker} r={r} columns={columns} onHide={() => hideCompany(r.ticker)} />
+              <Row
+                key={r.ticker}
+                r={r}
+                columns={columns}
+                onHide={holdings ? undefined : () => hideCompany(r.ticker)}
+              />
             ))}
             {bottom.length ? (
               <tr className="sub">
@@ -576,10 +597,23 @@ export function OpportunitiesTable({
       <div className="opp-cards">
         {top.length === 0 ? (
           <p className="muted">
-            Nenhum ativo passou em todas as regras{kinds.length ? " nesse filtro" : " hoje"}.
+            {holdings
+              ? "Nenhuma ação na carteira."
+              : `Nenhum ativo passou em todas as regras${kinds.length ? " nesse filtro" : " hoje"}.`}
           </p>
         ) : null}
-        {top.map((r) => (
+        {holdings
+          ? top.map((r) => (
+              <AssetCard
+                key={r.ticker}
+                r={r}
+                columns={columns}
+                position={r.holding}
+                weightLabel="das ações"
+              />
+            ))
+          : null}
+        {(holdings ? NO_ROWS : top).map((r) => (
           <div key={r.ticker} className="hideable">
             <AssetCard r={r} columns={columns} />
             <button
@@ -643,5 +677,39 @@ function Row({
         </td>
       ))}
     </tr>
+  );
+}
+
+/** Painel: the stocks' total value and result, above the table and the cards. */
+function HoldingsSummary({ rows }: { rows: OpportunityRow[] }) {
+  const hs = rows.map((r) => r.holding).filter((h) => h !== undefined);
+  const value = hs.reduce((s, h) => s + h.marketValue, 0);
+  const cost = hs.reduce((s, h) => s + h.costBasis, 0);
+  const income = hs.reduce((s, h) => s + h.income, 0);
+  const day = hs.reduce((s, h) => s + (h.dayChangeValue ?? 0), 0);
+  const pnl = value - cost;
+  const cls = (v: number) => (v > 0 ? "up" : v < 0 ? "down" : undefined);
+  return (
+    <p className="holdings-summary">
+      <span>
+        <small>Valor</small> {formatBRL(value)}
+      </span>
+      <span>
+        <small>Hoje</small> <b className={cls(day)}>{formatSignedBRL(day)}</b>
+      </span>
+      <span>
+        <small>Vs. preço médio</small>{" "}
+        <b className={cls(pnl)}>
+          {formatSignedBRL(pnl)} ({cost > 0 ? formatSignedPct(pnl / cost) : "—"})
+        </b>
+      </span>
+      <span>
+        <small>C/ proventos</small>{" "}
+        <b className={cls(pnl + income)}>
+          {formatSignedBRL(pnl + income)} ({cost > 0 ? formatSignedPct((pnl + income) / cost) : "—"}
+          )
+        </b>
+      </span>
+    </p>
   );
 }

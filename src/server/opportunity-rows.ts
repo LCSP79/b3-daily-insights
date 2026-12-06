@@ -156,3 +156,57 @@ export async function loadAnalysis(db: Db, session: string): Promise<Analysis> {
   );
   return { screen, rows, stocks, fiis, others };
 }
+
+/**
+ * A row for a held stock the day's analysis does not cover (no price today,
+ * no data): every figure unknown except the price and the reference prices
+ * computed for the Painel.
+ */
+export function stubRow(
+  ticker: string,
+  kind: string,
+  close: number,
+  ref?: { bazin: number | null; graham: number | null; targets: TargetSummary | null },
+): OpportunityRow {
+  return {
+    ticker,
+    name: "",
+    kind,
+    close,
+    rank: null,
+    held: true,
+    drawdown52w: null,
+    vsBenchmark: null,
+    specificFall: false,
+    newLowLast5: null,
+    dividendYield12m: null,
+    regularity: null,
+    avgVolume20d: null,
+    return1d: null,
+    return1w: null,
+    return1m: null,
+    return3m: null,
+    return6m: null,
+    returnYtd: null,
+    return12m: null,
+    return24m: null,
+    why: [],
+    dyByYear: [],
+    avgCash5: null,
+    bazinCeiling: ref?.bazin ?? null,
+    pl: null,
+    pvp: null,
+    evEbitda: null,
+    roe: null,
+    netDebtEbitda: null,
+    netMargin: null,
+    plAvg5: null,
+    graham: ref?.graham ?? null,
+    evEbit: null,
+    magic: null,
+    targets: ref?.targets ?? null,
+    sector: null,
+    healthRules: [],
+    health: null,
+  };
+}

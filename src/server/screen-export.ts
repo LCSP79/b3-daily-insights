@@ -1,5 +1,5 @@
 import { DIP_RULES } from "@/core/dip";
-import type { OpportunityRow } from "@/app/oportunidades/columns";
+import { qualityDip, type OpportunityRow } from "@/app/oportunidades/columns";
 
 /*
  * The day's analysis as CSV, one row per asset examined, for studying the
@@ -56,6 +56,7 @@ const COLUMNS: [string, (r: OpportunityRow) => Cell][] = [
   ["magic_rank", (r) => r.magic?.rank],
   ["health_passed", (r) => r.health?.passed],
   ["health_total", (r) => r.health?.total],
+  ["quality_dip", (r) => qualityDip(r)?.ok],
   // One column per buy rule: 1 passed, 0 failed, empty without data.
   ...DIP_RULES.map((rule): [string, (r: OpportunityRow) => Cell] => [
     `rule_${rule.id}`,
