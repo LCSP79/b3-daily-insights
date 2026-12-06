@@ -1949,3 +1949,38 @@ tr:hover .hide-row,
   margin: 0.25rem 0 0 auto;
   font-size: 0.75rem;
 }
+
+/* Painel: where "resultado sobre o que você aportou" comes from. */
+.recon {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+}
+.recon summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.recon-table {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+.recon-table th {
+  text-align: left;
+  font-weight: 500;
+  padding: 0.25rem 0.5rem 0.25rem 0;
+}
+.recon-table th small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.6875rem;
+}
+.recon-table td {
+  white-space: nowrap;
+  vertical-align: top;
+  padding-top: 0.25rem;
+}
+.recon-table tr.total th,
+.recon-table tr.total td {
+  border-top: 1px solid var(--border, #ddd);
+  font-weight: 600;
+}

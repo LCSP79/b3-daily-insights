@@ -237,6 +237,34 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
             {d.contributed > 0 ? `${formatSignedPct(d.gain / d.contributed)} sobre ` : ""}
             {formatBRL(d.contributed)} aportados
           </p>
+          {d.contributed > 0 ? (
+            <details className="recon">
+              <summary>De onde vem esse resultado</summary>
+              <table className="num recon-table">
+                <tbody>
+                  {d.reconciliation.map((l) => (
+                    <tr key={l.key} title={l.hint}>
+                      <th scope="row">
+                        {l.label}
+                        <small>{l.hint}</small>
+                      </th>
+                      <td className={sign(l.value)}>{formatSignedBRL(l.value)}</td>
+                    </tr>
+                  ))}
+                  <tr className="total">
+                    <th scope="row">Resultado (patrimônio − aportes)</th>
+                    <td className={sign(d.gain)}>{formatSignedBRL(d.gain)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="muted fine">
+                A coluna &quot;Vs. preço médio&quot; da tabela Por classe soma só as três primeiras
+                partes, e só para as posições de hoje (proventos desde a compra). O saldo em conta
+                não é resultado: é dinheiro aportado que ainda não foi investido, por isso não
+                aparece aqui.
+              </p>
+            </details>
+          ) : null}
         </div>
         <div className="tile">
           <p className="label">Se tudo rendesse 100% do CDI</p>

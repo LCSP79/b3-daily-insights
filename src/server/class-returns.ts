@@ -47,8 +47,19 @@ export interface PeriodTable {
   extras: { key: "cash" | "receivable"; label: string; value: number }[];
   /** CDI accumulated over each period (fraction), for comparison; null without data. */
   cdi: Record<Period, number | null>;
+  /** Since the first trade, for the Painel's reconciliation of the result. */
+  ledger: Ledger;
   /** The CDI day used for "today" (the latest published). */
   cdiDay: string | null;
+}
+
+export interface Ledger {
+  /** Profit or loss of everything sold (average-price method, before fees). */
+  realized: number;
+  /** Brokerage and exchange fees paid on every trade. */
+  fees: number;
+  /** Gross proventos of every holding, ever (data-com while held), paid or receivable. */
+  income: number;
 }
 
 export const classOf = (assetClass: string): ReturnClass =>
@@ -276,9 +287,31 @@ export async function buildClassReturns(
     l12m: cdiOver(from.l12m, session),
   };
 
+  // Since the first trade: sales, fees and every provento while held (also of
+  // positions since sold), for the reconciliation of "resultado sobre aportes".
+  const ever = computePositions(txs, { asOf: session });
+  const held = new Map<string, Set<string>>();
+  for (const t of txs) {
+    const accs = held.get(t.ticker) ?? new Set<string>();
+    accs.add(t.account);
+    held.set(t.ticker, accs);
+  }
+  let incomeEver = 0;
+  for (const [ticker, accs] of held)
+    for (const e of events.get(ticker) ?? []) {
+      if (e.kind !== "cash" || e.dataCom > session) continue;
+      for (const a of accs) incomeEver += unitsOn(ticker, a, e.dataCom) * e.amount;
+    }
+  const ledger: Ledger = {
+    realized: ever.reduce((s, p) => s + p.realizedPnl, 0),
+    fees: ever.reduce((s, p) => s + p.feesPaid, 0),
+    income: incomeEver,
+  };
+
   return {
     from,
     cdi,
+    ledger,
     cdiDay: published.at(-1) ?? null,
     extras: [],
     classes,
