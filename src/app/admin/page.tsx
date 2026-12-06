@@ -19,6 +19,7 @@ import {
   RefreshBcbForm,
   RefreshCashHistoryForm,
   RefreshCvmForm,
+  RefreshTargetsForm,
   IngestDayForm,
   IngestYearForm,
   RefreshEventsForm,
@@ -122,6 +123,17 @@ async function AdminContent() {
           novo se faltar algum arquivo. O job diário atualiza os trimestrais toda semana.
         </p>
         <RefreshCvmForm />
+      </section>
+
+      <section className="card">
+        <h2>Preços-alvo das casas</h2>
+        <p className="muted">
+          Busca notícias (Tavily) com o preço-alvo das suas ações a cada 3 dias e das ações de
+          Oportunidades uma vez por semana, até 15 buscas por clique (o plano grátis tem 1.000 por
+          mês). Guarda só a casa, o preço-alvo, a recomendação, a data e o link. O job diário faz o
+          mesmo sozinho.
+        </p>
+        <RefreshTargetsForm />
       </section>
 
       <section className="card">

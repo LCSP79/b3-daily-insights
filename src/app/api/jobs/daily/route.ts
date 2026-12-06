@@ -5,6 +5,7 @@ import { ownerEmail } from "@/server/email";
 import { buildDashboard, refreshBcb, snapshotValuation } from "@/server/portfolio";
 import { refreshCashHistory } from "@/server/opportunities";
 import { refreshCvm } from "@/server/cvm";
+import { refreshTargets } from "@/server/targets";
 import { dateInZone } from "@/core/calendar";
 
 export const maxDuration = 300;
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
 
   // Phase 3 extras, never blocking the email: CDI, AUD and Focus from the
   // Banco Central, then the day's total for the evolution chart.
-  let extras: { bcbErrors?: string[]; snapshot?: boolean } = {};
+  let extras: { bcbErrors?: string[]; snapshot?: boolean; targets?: unknown } = {};
   if (result.status === "sent" || result.status === "already_sent") {
     try {
       const bcb = await refreshBcb(db, dateInZone(new Date(), "America/Sao_Paulo"));
@@ -46,7 +47,11 @@ export async function POST(request: Request) {
       // takes up to about a minute, so only start with time to spare).
       if (Date.now() < started + 150_000)
         await refreshCvm(db, result.session, { deadline: started + 200_000 });
-      extras = { bcbErrors: bcb.errors, snapshot: Boolean(dashboard) };
+      // Analysts' target prices in the news (a few searches, a few seconds each).
+      let targets: Awaited<ReturnType<typeof refreshTargets>> | undefined;
+      if (Date.now() < started + 230_000)
+        targets = await refreshTargets(db, result.session, { deadline: started + 270_000 });
+      extras = { bcbErrors: bcb.errors, snapshot: Boolean(dashboard), targets };
     } catch (err) {
       extras = { bcbErrors: [err instanceof Error ? err.message : String(err)] };
     }

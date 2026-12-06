@@ -7,6 +7,8 @@ import { DISCLAIMER } from "@/core/digest";
 import { DIP_RULES, HEALTH_RULES, PENDING_RULES } from "@/core/dip";
 import { latestQuoteDate } from "@/server/store";
 import { runDipScreen, type DipRow } from "@/server/opportunities";
+import { targetsFor } from "@/server/targets";
+import type { TargetSummary } from "@/core/targets";
 import { Nav } from "@/components/Nav";
 import { OpportunitiesTable, type OpportunityRow } from "./OpportunitiesTable";
 
@@ -23,7 +25,11 @@ export default function OportunidadesPage() {
   );
 }
 
-function toRow(x: DipRow, rank: number | null): OpportunityRow {
+function toRow(
+  x: DipRow,
+  rank: number | null,
+  targets?: Map<string, TargetSummary>,
+): OpportunityRow {
   const m = x.metrics;
   return {
     ticker: m.ticker,
@@ -81,6 +87,7 @@ function toRow(x: DipRow, rank: number | null): OpportunityRow {
       : null,
     why: [...x.failed, ...(x.missing.length ? ["sem dados para: " + x.missing.join("; ")] : [])],
     sector: x.sector ?? null,
+    targets: targets?.get(x.metrics.ticker) ?? null,
     healthRules: m.fund
       ? DIP_RULES.filter((r) => HEALTH_RULES.includes(r.id)).map((r) => ({
           label: r.label,
@@ -98,6 +105,13 @@ async function Oportunidades() {
   if (!last) return <p className="muted">Ainda não há cotações.</p>;
 
   const s = await runDipScreen(db, last);
+  const targets = await targetsFor(
+    db,
+    last,
+    [...s.hits, ...s.heldOthers]
+      .filter((x) => x.metrics.kind !== "fii")
+      .map((x) => x.metrics.ticker),
+  );
   const isFii = (x: DipRow) => x.metrics.kind === "fii";
   const group = (fii: boolean) => ({
     hits: s.hits.filter((x) => isFii(x) === fii),
@@ -122,8 +136,8 @@ async function Oportunidades() {
           histórico da B3 (carregue em Administração → Histórico de proventos).
         </p>
         <OpportunitiesTable
-          hits={stocks.hits.map((x, i) => toRow(x, i + 1))}
-          held={stocks.held.map((x) => toRow(x, null))}
+          hits={stocks.hits.map((x, i) => toRow(x, i + 1, targets))}
+          held={stocks.held.map((x) => toRow(x, null, targets))}
           dyYears={s.dyYears}
           benchmarks={s.benchmarks}
           storageKey="oportunidades:acoes:colunas-ocultas"
@@ -151,6 +165,7 @@ async function Oportunidades() {
             "bazinMargin",
             "graham",
             "grahamUpside",
+            "targetMedian",
             "evEbit",
             "magic",
             "pl",

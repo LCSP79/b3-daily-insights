@@ -5,6 +5,7 @@ import type { Transaction } from "@/core/positions";
 import type { CorporateEvent } from "@/core/corporate-events";
 import type { FixedIncomeLot } from "@/core/fixed-income";
 import type { Filing } from "@/core/fundamentals";
+import type { TargetQuote } from "@/core/targets";
 
 /**
  * MongoDB layer. Atlas free tier: 512 MB including indexes and about 100
@@ -27,6 +28,7 @@ export const COLLECTIONS = {
   settings: "settings",
   manualReceivables: "manual_receivables",
   fundamentals: "fundamentals",
+  targetQuotes: "target_quotes",
 } as const;
 
 /** One session's prices for one ticker. Prices are raw (unadjusted). */
@@ -821,6 +823,53 @@ export async function loadFilings(db: Db, cvms: readonly string[]) {
     let list = out.get(f.cvm);
     if (!list) out.set(f.cvm, (list = []));
     list.push(f);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Analysts' target prices found in news                              */
+/* ------------------------------------------------------------------ */
+
+export interface TargetQuoteDoc extends TargetQuote {
+  _id: string;
+  ticker: string;
+  foundAt: Date;
+}
+
+/** Store target quotes once each (same ticker, house, date and target). */
+export async function saveTargetQuotes(db: Db, ticker: string, quotes: readonly TargetQuote[]) {
+  if (quotes.length === 0) return 0;
+  const r = await db.collection<TargetQuoteDoc>(COLLECTIONS.targetQuotes).bulkWrite(
+    quotes.map((q) => ({
+      updateOne: {
+        filter: { _id: `${ticker}|${q.house}|${q.date}|${q.target}` },
+        update: { $setOnInsert: { ...q, ticker, foundAt: new Date() } },
+        upsert: true,
+      },
+    })),
+  );
+  return r.upsertedCount;
+}
+
+/** Quotes for some tickers with a date on or after `since`. */
+export async function loadTargetQuotes(db: Db, tickers: readonly string[], since: string) {
+  const out = new Map<string, TargetQuote[]>();
+  if (tickers.length === 0) return out;
+  const docs = await db
+    .collection<TargetQuoteDoc>(COLLECTIONS.targetQuotes)
+    .find({ ticker: { $in: [...tickers] }, date: { $gte: since } })
+    .toArray();
+  for (const d of docs) {
+    const list = out.get(d.ticker) ?? [];
+    list.push({
+      house: d.house,
+      target: d.target,
+      recommendation: d.recommendation,
+      date: d.date,
+      url: d.url,
+    });
+    out.set(d.ticker, list);
   }
   return out;
 }

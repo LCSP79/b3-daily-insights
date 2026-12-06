@@ -19,6 +19,7 @@ import {
 import { latestQuoteDate, loadTransactions } from "@/server/store";
 import { refreshCashHistory } from "@/server/opportunities";
 import { refreshCvm } from "@/server/cvm";
+import { refreshTargets } from "@/server/targets";
 import { ownerEmail } from "@/server/email";
 import { ingestCrypto } from "@/server/crypto";
 import {
@@ -292,6 +293,25 @@ export async function refreshCvmAction(): Promise<ActionState> {
         ? `Balanços da CVM carregados.${r.remaining ? ` Faltam ${r.remaining} arquivos: clique de novo.` : " Tudo em dia."}`
         : "Balanços da CVM já estão em dia.",
       detail: lines.join("\n") || undefined,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Search the news for analysts' target prices (what is due, up to 15 searches). */
+export async function refreshTargetsAction(): Promise<ActionState> {
+  try {
+    const db = await getDb();
+    const session = await latestQuoteDate(db);
+    if (!session) return { ok: false, message: "Ainda não há cotações." };
+    const r = await refreshTargets(db, session, { deadline: Date.now() + 200_000 });
+    if (r.status === "no_key")
+      return { ok: false, message: "TAVILY_API_KEY não está configurada na Vercel." };
+    return {
+      ok: r.status === "ok",
+      message: `${r.searched} buscas, ${r.found} preços-alvo novos.${r.remaining ? ` Faltam ${r.remaining} ações: clique de novo.` : " Tudo em dia."}`,
+      detail: r.errors?.length ? r.errors.join("\n") : undefined,
     };
   } catch (err) {
     return fail(err);

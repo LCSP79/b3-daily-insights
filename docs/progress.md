@@ -110,3 +110,7 @@ The Painel now opens with the patrimônio and how it moved today, in the month a
 ### Second round on the Painel and Oportunidades (06/12/2026)
 
 The Painel's class table now adds up to the patrimônio, and the patrimônio box compares each period with the CDI in percentage points. Each position on the phone is a card that shows what it is worth, how it did against the average price (with and without proventos), the Bazin and Graham prices for stocks, and how the asset moved this day, month and year. Renda fixa shows the days to maturity. In Oportunidades, each multiple now shows the sector's and the market's median with a green, amber or red dot, so it is clear whether a number is good.
+
+### Analysts' target prices (06/12/2026)
+
+Stock cards now show the analysts' target prices found in recent news: the median of the houses, the range and, with a tap, each house with its date, recommendation and a link to the article. The app looks for new ones every few days by itself. Each card also links to the stock's pages on Investing and Preço Justo AI.

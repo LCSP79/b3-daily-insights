@@ -27,6 +27,7 @@ import {
   getBars,
   getCashHistories,
   getSetting,
+  setSetting,
   loadFilings,
   CASH_HISTORY_VERSION,
   saveCashHistory,
@@ -494,6 +495,15 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
     });
   }
   const peers = benchmarks(companies);
+
+  // The stocks on the list, for the weekly search of analysts' target prices.
+  await setSetting(db, "dip_hits", {
+    date: sessionDate,
+    tickers: hits
+      .filter((x) => x.metrics.kind !== "fii")
+      .slice(0, 30)
+      .map((x) => x.metrics.ticker),
+  });
 
   return {
     sessionDate,
