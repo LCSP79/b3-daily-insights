@@ -109,17 +109,18 @@ async function fetchCashHistoryAs(
   const years = new Set<number>();
   const byType: Record<string, Record<string, number>> = {};
   const events: CashHistory["events"] = [];
-  for (let page = 1; page <= 10; page++) {
+  // B3 sorts the list by share class first (all ON, then PN...), so an old
+  // date does not mean the end: read every page, or a second class is lost
+  // (Bradesco's PN sat on page 4 of 8, after ON rows from 2002).
+  for (let page = 1; page <= 20; page++) {
     const body = (await getJson(cashDividendsUrl(tradingName, page), opts)) as {
       page?: { totalPages?: number };
       results?: { lastDatePriorEx?: string; valueCash?: string; typeStock?: string }[];
     };
     const rows = body.results ?? [];
-    let oldest = Infinity;
     for (const r of rows) {
       const y = yearOf(r.lastDatePriorEx);
       if (y === null) continue;
-      oldest = Math.min(oldest, y);
       const value = Number((r.valueCash ?? "0").replace(/\./g, "").replace(",", "."));
       if (y < sinceYear || !(value > 0)) continue;
       years.add(y);
@@ -129,7 +130,7 @@ async function fetchCashHistoryAs(
       const d = r.lastDatePriorEx!.trim();
       events.push({ d: `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}`, t: type, v: value });
     }
-    if (rows.length === 0 || oldest < sinceYear || page >= (body.page?.totalPages ?? 1)) break;
+    if (rows.length === 0 || page >= (body.page?.totalPages ?? 1)) break;
   }
   return { years: [...years].sort((a, b) => a - b), byType, events };
 }

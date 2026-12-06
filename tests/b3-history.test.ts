@@ -23,7 +23,7 @@ describe("B3 long proventos history", () => {
     expect(await fetchTradingName("XXXX", { fetchImpl: fake })).toBeNull();
   });
 
-  it("collects years with cash proventos and stops paging past the window", async () => {
+  it("collects years with cash proventos from every page (classes come one after another)", async () => {
     const pages: Record<number, { lastDatePriorEx: string; valueCash: string }[]> = {
       1: [
         { lastDatePriorEx: "21/08/2026", valueCash: "0,67" },
@@ -32,9 +32,10 @@ describe("B3 long proventos history", () => {
       ],
       2: [
         { lastDatePriorEx: "10/05/2022", valueCash: "0,30" },
-        { lastDatePriorEx: "10/05/2019", valueCash: "0,30" }, // older than the window → stop
+        { lastDatePriorEx: "10/05/2019", valueCash: "0,30" }, // older than the window
       ],
-      3: [{ lastDatePriorEx: "10/05/2018", valueCash: "0,30" }],
+      // B3 lists one class after another: a newer PN row after old ON ones.
+      3: [{ lastDatePriorEx: "10/05/2025", valueCash: "0,30" }],
     };
     const asked: number[] = [];
     const fake: typeof fetch = async (input) => {
@@ -43,9 +44,9 @@ describe("B3 long proventos history", () => {
       return Response.json(JSON.stringify({ page: { totalPages: 3 }, results: pages[pageNumber] }));
     };
     expect(await fetchCashYears("PETROBRAS", 2020, { fetchImpl: fake })).toEqual([
-      2022, 2024, 2026,
+      2022, 2024, 2025, 2026,
     ]);
-    expect(asked).toEqual([1, 2]);
+    expect(asked).toEqual([1, 2, 3]);
   });
 });
 
