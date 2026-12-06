@@ -116,3 +116,5 @@ Owner's choice: stocks must trade below Décio Bazin's ceiling price (average ca
 - Insights do dia moved up, next to it, with the three largest rises and falls of the day.
 - An opening balance (Binance crypto typed on 04/12/2026 at its old cost) enters at that day's price, so crypto's month and year results count from 04/12/2026, not from the original purchases.
 - The class table's third column is now **Vs. preço médio** (owner's request, 06/12/2026) instead of the year: today's value against the position's cost (average price × units; applied amount for renda fixa). Price only, no proventos, so it matches the positions table's result column. The year stays in the hero line.
+- **Vs. preço médio** now adds the proventos since the first buy of each open position (paid or receivable, gross), as the positions table's "C/ proventos" column does (owner's request, 06/12/2026).
+- Projeção: boxes for every year end up to 2030 (Dec/26 is today's value, since the current month is not projected), then Dec/35 and Dec/40. On the phone each box lists one value per line.

@@ -543,7 +543,10 @@ export async function snapshotValuation(db: Db, d: Dashboard) {
 /* Projection                                                          */
 /* ------------------------------------------------------------------ */
 
-export const PROJECTION_YEARS = [2030, 2035, 2040] as const;
+/** Year ends shown as boxes: every year up to 2030, then 2035 and 2040. */
+export const PROJECTION_YEARS = [2026, 2027, 2028, 2029, 2030, 2035, 2040] as const;
+/** Year ends labelled on the chart (every one would crowd it). */
+export const PROJECTION_CHART_LABELS = [2030, 2035, 2040] as const;
 
 export async function buildProjection(
   db: Db,

@@ -1170,3 +1170,14 @@ button.fold:focus-visible {
   font-weight: 400;
   color: var(--muted);
 }
+
+/* Cards with long values (projection): one label/value pair per line. */
+@media (max-width: 40rem) {
+  table.cards.stack tr {
+    grid-template-columns: 1fr;
+  }
+
+  table.cards.stack td {
+    white-space: nowrap;
+  }
+}
