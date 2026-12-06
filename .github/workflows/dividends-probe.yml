@@ -8,6 +8,7 @@ on:
       - "scripts/probe-crypto.ts"
       - "scripts/probe-bcb.ts"
       - "scripts/probe-dip.ts"
+      - "scripts/probe-brapi.ts"
       - ".github/workflows/dividends-probe.yml"
   workflow_dispatch:
 
@@ -25,4 +26,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/probe-dip.ts
+      - run: npx tsx scripts/probe-brapi.ts
+        env:
+          BRAPI_TOKEN: ${{ secrets.BRAPI_TOKEN }}
