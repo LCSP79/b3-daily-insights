@@ -1928,3 +1928,24 @@ ul.why-rules {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   font-size: 0.8125rem;
 }
+
+/* Hide a company from the buy list (Oportunidades). */
+.hide-row {
+  margin-left: 0.375rem;
+  padding: 0 0.25rem;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+  opacity: 0.5;
+}
+tr:hover .hide-row,
+.hide-row:focus-visible {
+  opacity: 1;
+}
+.hideable .hide-company {
+  display: block;
+  margin: 0.25rem 0 0 auto;
+  font-size: 0.75rem;
+}
