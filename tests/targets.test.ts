@@ -102,3 +102,50 @@ describe("summary of the houses' targets", () => {
     expect(summarizeTargets([q("XP", 63, "2026-01-01")], "2026-12-04")).toBeNull();
   });
 });
+
+describe("target prices when the company is also a house", () => {
+  it("does not take Bradesco as the author of a target on Bradesco", () => {
+    const t = extractTargets(
+      doc(
+        "Segundo o BTG Pactual, o resultado veio acima do esperado. O Bradesco (BBDC4) teve o preço-alvo elevado para R$ 26,30, com recomendação de compra.",
+      ),
+      ["BBDC4", "BBDC3", "Bradesco"],
+      14.34,
+      ["Bradesco", "Bradesco BBI"],
+    );
+    expect(t.map((q) => `${q.house} ${q.target}`)).toEqual(["BTG Pactual 26.3"]);
+  });
+
+  it("drops it when no other house is named", () => {
+    expect(
+      extractTargets(
+        doc("O Bradesco (BBDC4) tem preço-alvo de R$ 18 e recomendação neutra."),
+        ["BBDC4", "Bradesco"],
+        14.34,
+        ["Bradesco", "Bradesco BBI"],
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps a house named Itaú BBA writing about Bradesco", () => {
+    const t = extractTargets(
+      doc(
+        "O Itaú BBA manteve recomendação neutra para o Bradesco (BBDC4), com preço-alvo de R$ 20.",
+      ),
+      ["BBDC4", "Bradesco"],
+      14.34,
+      ["Bradesco", "Bradesco BBI"],
+    );
+    expect(t.map((q) => q.house)).toEqual(["Itaú BBA"]);
+  });
+});
+
+describe("names and own houses for the search", () => {
+  it("knows banks that are also houses", async () => {
+    const { namesFor, ownHouses } = await import("@/server/targets");
+    expect(ownHouses("BBDC4")).toEqual(["Bradesco", "Bradesco BBI"]);
+    expect(ownHouses("PETR4")).toEqual([]);
+    expect(namesFor("BBAS3", "BRASIL")).toContain("Banco do Brasil");
+    expect(namesFor("BBAS3", "BRASIL")).not.toContain("BRASIL");
+  });
+});

@@ -83,10 +83,32 @@ export async function tavilySearch(
   });
 }
 
+/**
+ * Companies that are also research houses: their own name is never the
+ * author of a target on themselves, and the news call them by these names.
+ */
+const OWN_HOUSES: Record<string, { houses: string[]; names: string[] }> = {
+  BBDC: { houses: ["Bradesco", "Bradesco BBI"], names: ["Bradesco"] },
+  ITUB: { houses: ["Itaú", "Itaú BBA"], names: ["Itaú Unibanco", "Itaú"] },
+  ITSA: { houses: ["Itaú", "Itaú BBA"], names: ["Itaúsa"] },
+  BBAS: { houses: ["BB Investimentos"], names: ["Banco do Brasil"] },
+  SANB: { houses: ["Santander"], names: ["Santander"] },
+  BPAC: { houses: ["BTG Pactual"], names: ["BTG Pactual", "BTG"] },
+  XPBR: { houses: ["XP"], names: ["XP Inc"] },
+  INBR: { houses: ["Inter"], names: ["Banco Inter"] },
+};
+
+/** Houses that are the company itself (see OWN_HOUSES). */
+export const ownHouses = (ticker: string) => OWN_HOUSES[issuerCode(ticker)]?.houses ?? [];
+
 /** Ways a company is written: its tickers and its short name (when specific). */
 export function namesFor(ticker: string, assetName: string | undefined) {
   const code = issuerCode(ticker);
-  const names = [ticker, ...["3", "4", "5", "6", "11"].map((n) => `${code}${n}`)];
+  const names = [
+    ticker,
+    ...["3", "4", "5", "6", "11"].map((n) => `${code}${n}`),
+    ...(OWN_HOUSES[code]?.names ?? []),
+  ];
   const name = (assetName ?? "").trim();
   if (name.length >= 4 && !GENERIC.has(name.toUpperCase())) names.push(name);
   return [...new Set(names)];
@@ -149,7 +171,9 @@ export async function refreshTargets(
       // The owner's stocks: also the financial news sites (see NEWS_SITES).
       if (held.includes(t))
         docs.push(...(await tavilySearch(query, key, opts.fetchImpl, NEWS_SITES)));
-      const quotes = docs.flatMap((d) => extractTargets(d, names, price.get(t) ?? null));
+      const quotes = docs.flatMap((d) =>
+        extractTargets(d, names, price.get(t) ?? null, ownHouses(t)),
+      );
       found += await saveTargetQuotes(db, t, quotes);
       log[t] = session;
       searched++;
