@@ -1877,3 +1877,45 @@ table.sortable tr.repeat-head th {
     display: none;
   }
 }
+
+/* Oportunidades: "Por que não está na lista?" */
+.why-not-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.why-not-form label {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.why-not-form input {
+  font: inherit;
+  text-transform: uppercase;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  width: 9rem;
+}
+
+.why-verdict {
+  margin: 0.75rem 0 0.25rem;
+  font-weight: 600;
+}
+
+ul.why-rules {
+  font-size: 0.8125rem;
+  margin-bottom: 0.75rem;
+}
+
+.why-number {
+  font-weight: 600;
+}
+
+.why-card {
+  max-width: 34rem;
+}

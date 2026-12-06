@@ -169,6 +169,8 @@ export interface DipScreen {
   sessionDate: string;
   /** Every asset that passed, best first. */
   hits: DipRow[];
+  /** Every other asset examined (liquid but failing a rule), with the reasons. */
+  others: DipRow[];
   /** Holdings that did not pass, with the reasons. */
   heldOthers: DipRow[];
   /** Assets examined after the liquidity pre-filter. */
@@ -402,9 +404,13 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
   const heldOthers = results
     .filter((x) => !x.passes && x.held)
     .sort((x, y) => x.metrics.ticker.localeCompare(y.metrics.ticker));
-  // Yearly DY for the rows shown (passing assets and holdings).
+  // Everything else examined, for "Por que não está na lista?".
+  const others = results
+    .filter((x) => !x.passes && !x.held)
+    .sort((x, y) => x.metrics.ticker.localeCompare(y.metrics.ticker));
+  // Yearly DY for every row (the list, holdings and the rest examined).
   const dyYears = [4, 3, 2, 1, 0].map((k) => thisYear - k);
-  const shown = [...hits, ...heldOthers];
+  const shown = [...hits, ...heldOthers, ...others];
   const histories = await getCashHistories(db, [
     ...new Set(shown.map((x) => issuerCode(x.metrics.ticker))),
   ]);
@@ -514,11 +520,12 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
     dyYears,
     funnel,
     benchmarks: peers,
+    others,
   };
 }
 
 /** Bump when the screen's output changes shape or rules, to drop cached copies. */
-const SCREEN_VERSION = 1;
+const SCREEN_VERSION = 2;
 
 /**
  * The screen for a session, computed once and kept in the database: the
