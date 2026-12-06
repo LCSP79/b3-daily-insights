@@ -2023,3 +2023,15 @@ tr:hover .hide-row,
   color: var(--good-text);
   font-weight: 600;
 }
+
+/* Oportunidades: quick filters beside the toggles. */
+.quick-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.quick-filter select {
+  font-size: 0.8125rem;
+}

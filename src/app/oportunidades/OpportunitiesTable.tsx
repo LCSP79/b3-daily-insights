@@ -199,6 +199,9 @@ export function OpportunitiesTable({
     holdings ? { key: "pos_value", dir: -1 } : { key: "rank", dir: 1 },
   );
   const [kinds, setKinds] = useState<string[]>([]);
+  // Quick filters: price under the Bazin ceiling; minimum years with proventos (of 5).
+  const [underBazin, setUnderBazin] = useState(false);
+  const [minPaid, setMinPaid] = useState(0);
   // Which rows: everything, only the buy list, or only what the owner holds.
   const [show, setShow] = useState<"all" | "held" | "notHeld">("all");
   const fallback = JSON.stringify({ hidden: defaultHidden, order: [] });
@@ -302,20 +305,26 @@ export function OpportunitiesTable({
       hiddenHere: gone,
     };
   }, [allHits, allHeld, hiddenCompanies, holdings]);
+  const keep = useMemo(
+    () => (r: OpportunityRow) =>
+      (kinds.length === 0 || kinds.includes(r.kind)) &&
+      (!underBazin || (r.bazinCeiling !== null && r.close > 0 && r.bazinCeiling > r.close)) &&
+      (minPaid === 0 || (r.regularity?.of === 5 && r.regularity.count >= minPaid)),
+    [kinds, underBazin, minPaid],
+  );
   const hits = useMemo(
     () =>
       listed.filter(
-        (r) =>
-          (kinds.length === 0 || kinds.includes(r.kind)) &&
-          (show === "all" || (show === "held") === (r.held || Boolean(r.position))),
+        (r) => keep(r) && (show === "all" || (show === "held") === (r.held || Boolean(r.position))),
       ),
-    [listed, kinds, show],
+    [listed, keep, show],
   );
   const held = useMemo(
-    () =>
-      show === "notHeld" ? [] : heldAll.filter((r) => kinds.length === 0 || kinds.includes(r.kind)),
-    [heldAll, kinds, show],
+    () => (show === "notHeld" ? [] : heldAll.filter(keep)),
+    [heldAll, keep, show],
   );
+  const hasBazin = [...listed, ...heldAll].some((r) => r.bazinCeiling !== null);
+  const hasYears = [...listed, ...heldAll].some((r) => r.regularity?.of === 5);
 
   const col = COLUMNS.find((c) => c.key === sort.key) ?? null;
   const top = useMemo(() => sortRows(hits, col, sort.dir), [hits, col, sort.dir]);
@@ -367,6 +376,29 @@ export function OpportunitiesTable({
               </button>
             ))}
           </div>
+        ) : null}
+        {hasBazin ? (
+          <label className="check quick-filter">
+            <input
+              type="checkbox"
+              checked={underBazin}
+              onChange={(e) => setUnderBazin(e.target.checked)}
+            />{" "}
+            Margem p/ teto &gt; 0
+          </label>
+        ) : null}
+        {hasYears ? (
+          <label className="quick-filter">
+            Regularidade{" "}
+            <select value={minPaid} onChange={(e) => setMinPaid(Number(e.target.value))}>
+              <option value={0}>qualquer</option>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n}/5 ou mais
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
         {rules.length && !holdings ? (
           <details className="col-chooser">
