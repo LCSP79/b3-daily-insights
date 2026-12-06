@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { formatBRL, formatDate, formatPct, formatSignedBRL, formatSignedPct } from "@/core/format";
 import { DISCLAIMER } from "@/core/digest";
+import { loadAnalysis } from "@/server/opportunity-rows";
 import { buildDashboard, MONTHLY_COST_AUD, RESERVE_ALERT_MONTHS } from "@/server/portfolio";
 import { Nav } from "@/components/Nav";
 import { Allocation } from "@/components/Allocation";
@@ -14,6 +15,8 @@ import { SortableTable } from "@/components/SortableTable";
 import { monthLabel } from "@/components/chart-utils";
 import { lastClosedMonthLabel } from "@/core/fixed-income";
 import { PeriodReturns, moneyShort, pctShort, ppShort } from "@/components/PeriodReturns";
+
+export const maxDuration = 60;
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
@@ -55,7 +58,8 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
 
   const conta = (await searchParams).conta;
   const account = typeof conta === "string" && conta ? conta : undefined;
-  const d = await buildDashboard(await getDb(), undefined, { account });
+  const db = await getDb();
+  const d = await buildDashboard(db, undefined, { account });
   if (!d) {
     return (
       <div className="card">
@@ -73,6 +77,11 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const monthBase = inMonth.reduce((s, f) => s + f.lastMonthBase!, 0);
   const reserveLow = d.reserve && d.reserve.months < RESERVE_ALERT_MONTHS;
   const months = d.monthly;
+  // The Oportunidades analysis of the holdings (cached once a day).
+  const a = await loadAnalysis(db, d.sessionDate).catch(() => null);
+  const analysis = Object.fromEntries(
+    [...(a?.rows ?? new Map())].filter(([t]) => d.holdings.rows.some((r) => r.ticker === t)),
+  );
   const p = d.periods;
   const daysTo = (date?: string) => daysBetween(d.sessionDate, date);
   const cdiDayDate = p.cdiDay;
@@ -358,6 +367,9 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
             rows={h.rows}
             classes={h.byClass.map((c) => c.assetClass)}
             extras={d.positionExtras}
+            analysis={analysis}
+            dyYears={a?.screen.dyYears}
+            benchmarks={a?.screen.benchmarks}
           />
         </section>
 

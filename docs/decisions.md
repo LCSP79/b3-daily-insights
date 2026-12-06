@@ -140,3 +140,12 @@ Owner's choice: stocks must trade below Décio Bazin's ceiling price (average ca
 - The daily job (and an Admin button) searches the owner's stocks every 3 days and the Oportunidades stocks once a week, at most 15 searches per run (about 150–300 a month). Only snippets are read; pages are not opened.
 - From each snippet: the house, the target ("de R$ A para R$ B" keeps B), the recommendation, the date and the link. Undated pages and social media are skipped; one target per house per article; targets below 30% or above 4× today's price are dropped as misreads. The article's text is never stored.
 - Shown: the latest target of each house in the last 6 months, their median, range and count, with the upside; house by house behind a tap, each with its link. Links to Investing (search by ticker: its pages are named by company, not ticker) and Preço Justo AI on each stock card.
+
+## One card for stocks and FIIs on both pages (owner's request, 06/12/2026)
+
+- `src/components/AssetCard.tsx` is the phone card on Oportunidades and on the Painel. Order: who it is (name, type, CVM sector); on the Painel the position (units × price, average price; vs average, with proventos, proventos and yield on cost); the three numbers the buy rules turn on (fall, room to the Bazin ceiling or months paid for FIIs, DY); Teto Bazin, Graham and the houses' median target with the gap to today's price; flags (on the buy list with its rank, health, fell more than the Ibovespa, new low) and why it is off the list; the same six returns (1 day, 1 week, 1 month, 3 months, year, 12 months; 6 and 24 months in the analysis); the houses one by one; and the full analysis by subject.
+- On Oportunidades, a held stock shows "Na carteira: units × average price · % vs average".
+- ETFs and crypto have no analysis: their cards show the position, the six returns and the Investing link.
+- The screen now runs once per session and is kept in the database (`settings.dip_screen`, versioned); the email, Oportunidades and the Painel read the same copy. Loading the proventos history or CVM filings clears it.
+- Oportunidades (desktop): a "Mostrar: Tudo · Lista de compra · Na carteira" filter, and the column titles repeated above "Já na sua carteira, fora da lista".
+- Mobile card titles wrap (a long subtitle widened the Painel on the phone).
