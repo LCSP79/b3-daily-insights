@@ -42,8 +42,10 @@ function Cell({ r }: { r: PeriodResult }) {
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 /**
- * Result of each asset class today, in the month and in the year, in R$ and
- * %. Laid out as a small four-column table that fits a phone screen.
+ * Result of each asset class today, in the month, against the average cost,
+ * in the year and in the last 12 months, in R$ and %. On a phone the first
+ * three fill the screen and the rest are a sideways swipe away, with the class
+ * column kept in place.
  */
 export function PeriodReturns({ table, session }: { table: PeriodTable; session: string }) {
   const month = MONTHS[Number(session.slice(5, 7)) - 1];
@@ -55,45 +57,48 @@ export function PeriodReturns({ table, session }: { table: PeriodTable; session:
       "Vs. preço médio",
       "Valor de hoje mais os proventos desde a compra, contra o custo da posição (preço médio × quantidade; valor aplicado na renda fixa)",
     ],
+    ["year", "No ano", `desde o fechamento de ${br(table.from.year)}`],
+    ["l12m", "12 meses", `desde ${br(table.from.l12m)}`],
+  ];
+  const rows = [
+    { key: "total", label: "Total", ...table.total },
+    ...table.classes.map((c) => ({ ...c, key: c.key as string })),
   ];
   return (
-    <table className="period-returns">
-      <caption className="sr-only">
-        Resultado por classe de ativo: hoje, no mês e contra o preço médio
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Classe</th>
-          {heads.map(([k, label, title]) => (
-            <th key={k} scope="col" className="n" title={title}>
-              {label}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        <tr className="total">
-          <th scope="row">
-            Total
-            <span className="pr-value">{clean(brl0.format(table.total.value))}</span>
-          </th>
-          <Cell r={table.total.day} />
-          <Cell r={table.total.month} />
-          <Cell r={table.total.vsCost} />
-        </tr>
-        {table.classes.map((c) => (
-          <tr key={c.key}>
-            <th scope="row">
-              {c.label}
-              <span className="pr-value">{clean(brl0.format(c.value))}</span>
-            </th>
-            <Cell r={c.day} />
-            <Cell r={c.month} />
-            <Cell r={c.vsCost} />
+    <div
+      className="pr-scroll"
+      tabIndex={0}
+      aria-label="Tabela por classe; deslize para o lado para ver mais"
+    >
+      <table className="period-returns">
+        <caption className="sr-only">
+          Resultado por classe de ativo: hoje, no mês, contra o preço médio, no ano e em 12 meses
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Classe</th>
+            {heads.map(([k, label, title]) => (
+              <th key={k} scope="col" className="n" title={title}>
+                {label}
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} className={r.key === "total" ? "total" : undefined}>
+              <th scope="row">
+                {r.label}
+                <span className="pr-value">{clean(brl0.format(r.value))}</span>
+              </th>
+              {heads.map(([k]) => (
+                <Cell key={k} r={r[k]} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

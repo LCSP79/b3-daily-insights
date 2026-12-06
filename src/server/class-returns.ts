@@ -14,7 +14,7 @@ import { eventsForTickers, shareEventsAsTransactions } from "./jobs";
 import { getBars, loadTransactions } from "./store";
 
 export type ReturnClass = "stock" | "fii" | "etf" | "crypto" | "fixed_income";
-export type Period = "day" | "month" | "year";
+export type Period = "day" | "month" | "year" | "l12m";
 
 export const RETURN_CLASS_LABELS: Record<ReturnClass, string> = {
   stock: "Ações",
@@ -31,6 +31,8 @@ export interface ClassReturns {
   day: PeriodResult;
   month: PeriodResult;
   year: PeriodResult;
+  /** Last twelve months: since the same day a year ago. */
+  l12m: PeriodResult;
   /** Today's value plus proventos since the first buy, against what the position cost (average price × units; applied amount for renda fixa). */
   vsCost: PeriodResult;
 }
@@ -74,6 +76,7 @@ export async function buildClassReturns(
   const all = [...stored, ...shareEventsAsTransactions(events, stored, session)];
   const txs = all.filter((t) => inAccount(t.account));
 
+  const earliest = from.l12m < from.year ? from.l12m : from.year;
   const positionsAt = (date: string) =>
     computePositions(txs, { asOf: date }).filter((p) => p.quantity > 0);
   const atEnd = positionsAt(session);
@@ -81,16 +84,17 @@ export async function buildClassReturns(
     day: positionsAt(from.day),
     month: positionsAt(from.month),
     year: positionsAt(from.year),
+    l12m: positionsAt(from.l12m),
   };
 
   const involved = [
     ...new Set([
       ...atEnd.map((p) => p.ticker),
       ...Object.values(atStart).flatMap((ps) => ps.map((p) => p.ticker)),
-      ...txs.filter((t) => t.tradeDate > from.year && t.tradeDate <= session).map((t) => t.ticker),
+      ...txs.filter((t) => t.tradeDate > earliest && t.tradeDate <= session).map((t) => t.ticker),
     ]),
   ];
-  const bars = await getBars(db, addDays(from.year, -15), session, involved);
+  const bars = await getBars(db, addDays(earliest, -15), session, involved);
   const series = new Map<string, { date: string; close: number }[]>();
   for (const b of bars) {
     const s = series.get(b.ticker) ?? [];
@@ -248,6 +252,7 @@ export async function buildClassReturns(
         day: r("day"),
         month: r("month"),
         year: r("year"),
+        l12m: r("l12m"),
       };
     })
     .filter((c) => c.value > 0.005 || Math.abs(c.year.gain) > 0.005);
@@ -260,6 +265,7 @@ export async function buildClassReturns(
       day: sumResults(classes.map((c) => c.day)),
       month: sumResults(classes.map((c) => c.month)),
       year: sumResults(classes.map((c) => c.year)),
+      l12m: sumResults(classes.map((c) => c.l12m)),
       vsCost: sumResults(classes.map((c) => c.vsCost)),
     },
   };

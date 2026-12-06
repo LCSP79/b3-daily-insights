@@ -1205,3 +1205,47 @@ button.fold:focus-visible {
     max-width: 100%;
   }
 }
+
+/*
+ * Por classe: five result columns. The class column stays put; on a phone the
+ * first three results fill the screen and the year and 12 months are a swipe away.
+ */
+.pr-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+table.period-returns {
+  table-layout: fixed;
+  min-width: 36rem;
+}
+
+table.period-returns th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  width: 22%;
+}
+
+table.period-returns tr.total th:first-child {
+  background: color-mix(in srgb, var(--border) 30%, var(--surface));
+}
+
+table.period-returns .pr-value {
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  /* Class column + three results = the visible width (≈148% for five). */
+  table.period-returns {
+    min-width: 0;
+    width: 148%;
+  }
+
+  table.period-returns th:first-child {
+    width: 19%;
+    box-shadow: 1px 0 0 var(--border);
+  }
+}

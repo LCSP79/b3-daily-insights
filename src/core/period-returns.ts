@@ -56,10 +56,16 @@ export function sumResults(parts: readonly PeriodResult[]): PeriodResult {
   return { gain, pct: base > 0.01 ? gain / base : null, base };
 }
 
-/** Reference dates: previous session, last day of last month, last day of last year. */
+/**
+ * Reference dates: previous session, last day of last month, last day of last
+ * year, and the same day a year ago (last 12 months).
+ */
 export function periodStarts(session: string, previousSession: string) {
   const y = Number(session.slice(0, 4));
   const m = Number(session.slice(5, 7));
   const monthEnd = new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
-  return { day: previousSession, month: monthEnd, year: `${y - 1}-12-31` };
+  const md = session.slice(5);
+  // 29/02 a year back does not exist: use 28/02.
+  const l12m = `${y - 1}-${md === "02-29" ? "02-28" : md}`;
+  return { day: previousSession, month: monthEnd, year: `${y - 1}-12-31`, l12m };
 }

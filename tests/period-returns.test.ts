@@ -74,7 +74,10 @@ describe("period result", () => {
       day: "2026-12-03",
       month: "2026-11-30",
       year: "2025-12-31",
+      l12m: "2025-12-04",
     });
     expect(periodStarts("2026-01-05", "2026-01-02").month).toBe("2025-12-31");
+    expect(periodStarts("2026-12-04", "2026-12-03").l12m).toBe("2025-12-04");
+    expect(periodStarts("2028-02-29", "2028-02-28").l12m).toBe("2027-02-28");
   });
 });
