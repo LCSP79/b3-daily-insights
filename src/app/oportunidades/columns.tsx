@@ -687,7 +687,7 @@ function meaningOf(key: string): string | undefined {
 export function buildColumns(
   dyYears: number[],
   bench?: Benchmarks,
-  opts: { holdings?: boolean } = {},
+  opts: { holdings?: boolean; holdingsAtEnd?: boolean } = {},
 ): Column[] {
   const thisYear = dyYears.at(-1);
   const years: Column[] = dyYears.map((y, i) => ({
@@ -844,7 +844,7 @@ export function buildColumns(
   const order: [ColumnGroup, string[]][] = [
     // Owner's order (06/12/2026): who it is, then size, liquidity and beta.
     ["Ativo", ["ticker", "name", "kind"]],
-    ...(opts.holdings
+    ...(opts.holdings && !opts.holdingsAtEnd
       ? ([["Posição", HOLDING_COLUMNS.map((c) => c.key)]] as [ColumnGroup, string[]][])
       : []),
     ["Liquidez e risco", ["avgVolume20d", "marketCap", "beta2y"]],
@@ -870,6 +870,10 @@ export function buildColumns(
     ["Múltiplos", ["pl", "plAvg5", "pvp", "evEbitda", "evEbit", "magic"]],
     ["Saúde", ["health", "roe", "netMargin", "netDebtEbitda"]],
     ["Resultado", ["rank", "why"]],
+    // Oportunidades: the owner's position at the end, filled for held rows.
+    ...(opts.holdings && opts.holdingsAtEnd
+      ? ([["Posição", HOLDING_COLUMNS.map((c) => c.key)]] as [ColumnGroup, string[]][])
+      : []),
   ];
   all.delete("qualityDip");
   const out: Column[] = [];
