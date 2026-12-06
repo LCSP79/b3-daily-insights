@@ -114,3 +114,4 @@ Owner's choice: stocks must trade below Décio Bazin's ceiling price (average ca
 - Renda fixa: each lot's value (XP's figure moved by the CDI). "Today" uses the latest published CDI day, as in the Renda fixa table, because the CDI comes out the next morning.
 - Cash and proventos receivable are left out of this table; the hero still shows the full patrimônio.
 - Insights do dia moved up, next to it, with the three largest rises and falls of the day.
+- An opening balance (Binance crypto typed on 04/12/2026 at its old cost) enters at that day's price, so crypto's month and year results count from 04/12/2026, not from the original purchases.
