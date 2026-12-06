@@ -130,3 +130,7 @@ Oportunidades also lets you hide a company from the buy list: the ✕ next to th
 ### Column tips that say what is good (06/12/2026)
 
 Hovering a column title in Oportunidades now shows, under the formula, what the number means: which side is good, the list's threshold when there is one, and how to read the sector and market medians with the green, amber and red dots.
+
+### Where the result comes from (06/12/2026)
+
+The Painel's "Resultado sobre o que você aportou" box now opens a breakdown: the gain of today's positions over the average price, the renda fixa yield, every provento received or receivable (also of assets already sold), the result of past sales, the fees, and a last line with what the records do not explain (taxes, IR on JCP, money that reached an asset outside the imported aportes). The parts add up to the result, and a note explains why the "Vs. preço médio" column of the class table is smaller.

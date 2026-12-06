@@ -278,6 +278,63 @@ export interface PositionExtra {
   targets: TargetSummary | null;
 }
 
+export interface ReconciliationLine {
+  key: "positions" | "fixedIncome" | "income" | "realized" | "fees" | "other";
+  label: string;
+  value: number;
+  hint: string;
+}
+
+/**
+ * Splits patrimônio − aportes into what explains it. The last line is what
+ * the records cannot explain (taxes, the net-of-IR difference on JCP, money
+ * that reached an asset without passing through the imported aportes...).
+ */
+export function reconcile(gain: number, t: PeriodTable): ReconciliationLine[] {
+  const rv = t.classes.filter((c) => c.key !== "fixed_income");
+  const rf = t.classes.find((c) => c.key === "fixed_income");
+  const parts: ReconciliationLine[] = [
+    {
+      key: "positions",
+      label: "Posições atuais: valor de hoje − preço médio",
+      value: rv.reduce((s, c) => s + c.value - c.vsCost.base, 0),
+      hint: "Ações, FIIs, ETFs e cripto que você tem hoje, sem proventos.",
+    },
+    {
+      key: "fixedIncome",
+      label: "Renda fixa: valor de hoje − valor aplicado",
+      value: rf ? rf.value - rf.vsCost.base : 0,
+      hint: "Rendimento bruto dos títulos ativos.",
+    },
+    {
+      key: "income",
+      label: "Proventos de tudo que você já teve",
+      value: t.ledger.income,
+      hint: "Brutos, pagos ou a receber, inclusive de ativos já vendidos.",
+    },
+    {
+      key: "realized",
+      label: "Vendas já feitas: lucro ou prejuízo",
+      value: t.ledger.realized,
+      hint: "Preço de venda − preço médio, antes das taxas.",
+    },
+    {
+      key: "fees",
+      label: "Corretagem e taxas",
+      value: -t.ledger.fees,
+      hint: "Das notas de negociação importadas.",
+    },
+  ];
+  const explained = parts.reduce((s, p) => s + p.value, 0);
+  parts.push({
+    key: "other",
+    label: "Outros (não explicado pelos registros)",
+    value: gain - explained,
+    hint: "IR retido sobre JCP, impostos, rendimento de títulos já resgatados, dinheiro que entrou em um ativo sem passar pelos aportes importados (ex.: cripto comprada fora da XP) ou lançamentos que faltam.",
+  });
+  return parts;
+}
+
 export interface Dashboard {
   sessionDate: string;
   holdings: DailyPosition;
@@ -308,6 +365,8 @@ export interface Dashboard {
   positionExtras: Record<string, PositionExtra>;
   /** Day, month and year result per asset class. */
   periods: PeriodTable;
+  /** Where "resultado sobre o que você aportou" comes from; parts sum to `gain`. */
+  reconciliation: ReconciliationLine[];
   notes: string[];
 }
 
@@ -581,6 +640,7 @@ export async function buildDashboard(
     monthly,
     positionExtras,
     periods: withCashAndReceivables(periods, cash, receivablesTotal),
+    reconciliation: reconcile(gain, periods),
     notes,
   };
 }
