@@ -1,6 +1,7 @@
 import type { Db } from "mongodb";
 import { addDays, previousTradingDay } from "@/core/calendar";
 import { lotValueAt, type FixedIncomeLot } from "@/core/fixed-income";
+import { accrueByCdi } from "@/core/finance";
 import type { DailyRate } from "@/core/finance";
 import { computePositions, type Transaction } from "@/core/positions";
 import {
@@ -42,6 +43,8 @@ export interface PeriodTable {
   from: Record<Period, string>;
   classes: ClassReturns[];
   total: Omit<ClassReturns, "key" | "label">;
+  /** CDI accumulated over each period (fraction), for comparison; null without data. */
+  cdi: Record<Period, number | null>;
 }
 
 export const classOf = (assetClass: string): ReturnClass =>
@@ -257,8 +260,21 @@ export async function buildClassReturns(
     })
     .filter((c) => c.value > 0.005 || Math.abs(c.year.gain) > 0.005);
 
+  // CDI over the same periods; "today" is the latest published CDI day.
+  const cdiOver = (start: string, end: string) =>
+    opts.cdi.some((c) => c.date > start && c.date <= end)
+      ? accrueByCdi(1, start, end, 1, opts.cdi) - 1
+      : null;
+  const cdi: Record<Period, number | null> = {
+    day: published.length >= 2 ? cdiOver(published.at(-2)!, published.at(-1)!) : null,
+    month: cdiOver(from.month, session),
+    year: cdiOver(from.year, session),
+    l12m: cdiOver(from.l12m, session),
+  };
+
   return {
     from,
+    cdi,
     classes,
     total: {
       value: classes.reduce((s, c) => s + c.value, 0),

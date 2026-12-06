@@ -65,11 +65,11 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
     up: moved
       .filter((r) => r.dayChangePct! > 0)
       .sort((a, b) => b.dayChangePct! - a.dayChangePct!)
-      .slice(0, 3),
+      .slice(0, 5),
     down: moved
       .filter((r) => r.dayChangePct! < 0)
       .sort((a, b) => a.dayChangePct! - b.dayChangePct!)
-      .slice(0, 3),
+      .slice(0, 5),
   };
 
   return (
@@ -97,22 +97,47 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
         <div className="tile hero">
           <p className="label">Patrimônio total em {formatDate(d.sessionDate)}</p>
           <p className="value">{formatBRL(d.total)}</p>
-          <p className="sub hero-periods">
-            {(
-              [
-                ["Hoje", p.total.day],
-                ["No mês", p.total.month],
-                ["No ano", p.total.year],
-              ] as const
-            ).map(([label, r]) => (
-              <span key={label}>
-                {label}{" "}
-                <span className={sign(r.gain)}>
-                  {moneyShort(r.gain)} ({pctShort(r.pct)})
-                </span>
-              </span>
-            ))}
-          </p>
+          <table className="hero-periods">
+            <caption className="sr-only">
+              Resultado da carteira por período, comparado com o CDI
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="sr-only">Período</span>
+                </th>
+                <th scope="col">Carteira</th>
+                <th scope="col" title="CDI acumulado no mesmo período, bruto">
+                  CDI
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {(
+                [
+                  ["Hoje", p.total.day, p.cdi.day],
+                  ["No mês", p.total.month, p.cdi.month],
+                  ["No ano", p.total.year, p.cdi.year],
+                  ["12 meses", p.total.l12m, p.cdi.l12m],
+                ] as const
+              ).map(([label, r, cdi]) => (
+                <tr key={label}>
+                  <th scope="row">{label}</th>
+                  <td className={sign(r.gain)}>
+                    {moneyShort(r.gain)} ({pctShort(r.pct)})
+                  </td>
+                  <td>{cdi === null ? "—" : pctShort(cdi)}</td>
+                </tr>
+              ))}
+              <tr>
+                <th scope="row">Vs. preço médio</th>
+                <td className={sign(p.total.vsCost.gain)}>
+                  {moneyShort(p.total.vsCost.gain)} ({pctShort(p.total.vsCost.pct)})
+                </td>
+                <td />
+              </tr>
+            </tbody>
+          </table>
         </div>
 
         <section className="card">
