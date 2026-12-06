@@ -240,7 +240,7 @@ async function Painel({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           {d.contributed > 0 ? (
             <details className="recon">
               <summary>De onde vem esse resultado</summary>
-              <table className="num recon-table">
+              <table className="recon-table">
                 <tbody>
                   {d.reconciliation.map((l) => (
                     <tr key={l.key} title={l.hint}>
