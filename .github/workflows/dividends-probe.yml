@@ -8,6 +8,7 @@ on:
       - "scripts/probe-crypto.ts"
       - "scripts/probe-bcb.ts"
       - "scripts/probe-dip.ts"
+      - "scripts/probe-target-domains.ts"
       - ".github/workflows/dividends-probe.yml"
   workflow_dispatch:
 
@@ -25,4 +26,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/probe-dip.ts
+      - run: npx tsx scripts/probe-target-domains.ts
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
