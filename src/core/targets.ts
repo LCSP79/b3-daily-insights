@@ -124,7 +124,6 @@ export function extractTargets(
     const house =
       allowed.find(([, re]) => re.test(own))?.[0] ??
       allowed.find(([, re]) => re.test(context))?.[0];
-    HOUSES.find(([, re]) => re.test(s))?.[0] ?? HOUSES.find(([, re]) => re.test(context))?.[0];
     if (!house) continue;
     const recommendation = RECS.find(([, re]) => re.test(s))?.[0] ?? null;
     // One per house per article: the first statement is the headline one.

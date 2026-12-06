@@ -62,6 +62,8 @@ export interface OpportunityRow {
   targets: TargetSummary | null;
   /** Sector of activity (CVM register), for the peer comparison. */
   sector: string | null;
+  /** Every buy rule for its type: passed, failed (with the number) or without data. */
+  rules?: { label: string; ok: boolean | null; why?: string }[];
   /** Each health rule: passed, failed or without data. */
   healthRules: { label: string; ok: boolean | null }[];
   /** Health rules passed of those with data; null without statements. */

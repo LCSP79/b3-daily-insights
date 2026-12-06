@@ -10,6 +10,7 @@ import { loadAnalysis } from "@/server/opportunity-rows";
 import { Nav } from "@/components/Nav";
 import { OpportunitiesTable } from "./OpportunitiesTable";
 import { fiiHidden } from "./columns";
+import { WhyNot } from "./WhyNot";
 
 export const maxDuration = 60;
 
@@ -31,12 +32,23 @@ async function Oportunidades() {
   const last = await latestQuoteDate(db);
   if (!last) return <p className="muted">Ainda não há cotações.</p>;
 
-  const { screen: s, stocks, fiis } = await loadAnalysis(db, last);
+  const { screen: s, stocks, fiis, others } = await loadAnalysis(db, last);
   const stockRules = DIP_RULES.filter((r) => r.kinds.includes("stock"));
   const fiiRules = DIP_RULES.filter((r) => r.kinds.includes("fii"));
 
   return (
     <>
+      <section className="card">
+        <h2>
+          Por que não está na lista?<small>qualquer ação ou FII analisado hoje</small>
+        </h2>
+        <WhyNot
+          rows={[...stocks.hits, ...stocks.held, ...fiis.hits, ...fiis.held, ...others]}
+          dyYears={s.dyYears}
+          benchmarks={s.benchmarks}
+        />
+      </section>
+
       <section className="card">
         <h2>
           Boas oportunidades de compra — ações<small>comprar na queda, empresas saudáveis</small>

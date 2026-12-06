@@ -149,3 +149,16 @@ Owner's choice: stocks must trade below Décio Bazin's ceiling price (average ca
 - The screen now runs once per session and is kept in the database (`settings.dip_screen`, versioned); the email, Oportunidades and the Painel read the same copy. Loading the proventos history or CVM filings clears it.
 - Oportunidades (desktop): a "Mostrar: Tudo · Lista de compra · Na carteira" filter, and the column titles repeated above "Já na sua carteira, fora da lista".
 - Mobile card titles wrap (a long subtitle widened the Painel on the phone).
+- Target prices, second search (06/12/2026): for the owner's stocks, a second Tavily search limited to financial news sites (Investing, InfoMoney, Money Times, Valor, E-Investidor, ADVFN, Seu Dinheiro, Exame, Forbes, Suno, Bloomberg Línea, IstoÉ Dinheiro). In a test of 22 stocks the open search found targets for 20; the site search added 6 houses on 5 stocks. About 400 searches a month in all. Investing's pages are never fetched: only the search's snippets are read, and the card links to the article.
+- Target prices, companies that are also houses (06/12/2026): for Bradesco, Itaú, Itaúsa, Banco do Brasil, Santander, BTG, XP and Inter, the company's own name is never taken as the author of a target on itself (the house is looked for in the sentence or the one before, with the company's names masked). Their usual names in the news ("Banco do Brasil", "Itaú Unibanco") are added to the search. Also fixed: a target ending a sentence ("…de R$ 20.") was read as a cut-off old value, and "R$ 20." swallowed the full stop; numbers now take a dot only as thousands. Grendene has no house publishing targets in the news (only aggregators' averages), so its card stays without one.
+
+## "Por que não está na lista?" (owner's request, 06/12/2026)
+
+- The daily screen now keeps every asset it examined (liquid stocks and FIIs), not only the list and the holdings (`DipScreen.others`; screen cache version 2).
+- Oportunidades has a ticker search: each buy rule for that type with ✓, ✗ (and the number that failed it) or – (no data), then the same card. A ticker not examined failed the liquidity pre-filter, had no price in the last session, or is not a stock, unit or FII.
+
+## Proventos history: trading names with a slash (06/12/2026)
+
+- B3 gives Cury's trading name as "CURY S/A", but its cash-dividend list returns nothing for it; "CURY S.A" or "CURY SA" return the 21 events (probed in GitHub Actions). The app now tries the name, then with "." for "/", then without "/". Empty histories are retried on the next refresh instead of being kept for 30 days.
+- "Paid in 4 of the last 5 years" joins the long history with the last 12 months' events, and an empty long history while the company paid recently counts as "no data", never as 0 years. Before this, Cury showed "proventos em 0 de 5 anos" although it paid every year since 2021.
+- B3's company detail page also has the three-level industry classification ("Consumo Cíclico / Construção Civil / Incorporações"): a candidate for finer sector medians later.
