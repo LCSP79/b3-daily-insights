@@ -156,3 +156,9 @@ Owner's choice: stocks must trade below Décio Bazin's ceiling price (average ca
 
 - The daily screen now keeps every asset it examined (liquid stocks and FIIs), not only the list and the holdings (`DipScreen.others`; screen cache version 2).
 - Oportunidades has a ticker search: each buy rule for that type with ✓, ✗ (and the number that failed it) or – (no data), then the same card. A ticker not examined failed the liquidity pre-filter, had no price in the last session, or is not a stock, unit or FII.
+
+## Proventos history: trading names with a slash (06/12/2026)
+
+- B3 gives Cury's trading name as "CURY S/A", but its cash-dividend list returns nothing for it; "CURY S.A" or "CURY SA" return the 21 events (probed in GitHub Actions). The app now tries the name, then with "." for "/", then without "/". Empty histories are retried on the next refresh instead of being kept for 30 days.
+- "Paid in 4 of the last 5 years" joins the long history with the last 12 months' events, and an empty long history while the company paid recently counts as "no data", never as 0 years. Before this, Cury showed "proventos em 0 de 5 anos" although it paid every year since 2021.
+- B3's company detail page also has the three-level industry classification ("Consumo Cíclico / Construção Civil / Incorporações"): a candidate for finer sector medians later.

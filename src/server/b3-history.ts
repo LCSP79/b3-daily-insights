@@ -78,10 +78,33 @@ export interface CashHistory {
  * Cash distributions back to `sinceYear` (by the last day "com"). Rows come
  * newest first, so paging stops once older rows appear.
  */
+/**
+ * Spellings of a trading name to try on the cash-dividend list. B3 gives
+ * "CURY S/A" as Cury's trading name but its list only answers to "CURY S.A."
+ * (or "CURY SA"): a slash in the name returns nothing (probed 06/12/2026).
+ */
+export function cashNameVariants(tradingName: string): string[] {
+  const name = tradingName.trim().replace(/\s+/g, " ");
+  return [...new Set([name, name.replace(/\//g, "."), name.replace(/\//g, "")])];
+}
+
 export async function fetchCashHistory(
   tradingName: string,
   sinceYear: number,
   opts: FetchOptions = {},
+): Promise<CashHistory> {
+  let last: CashHistory = { years: [], byType: {}, events: [] };
+  for (const name of cashNameVariants(tradingName)) {
+    last = await fetchCashHistoryAs(name, sinceYear, opts);
+    if (last.events.length > 0) return last;
+  }
+  return last;
+}
+
+async function fetchCashHistoryAs(
+  tradingName: string,
+  sinceYear: number,
+  opts: FetchOptions,
 ): Promise<CashHistory> {
   const years = new Set<number>();
   const byType: Record<string, Record<string, number>> = {};

@@ -123,6 +123,23 @@ export async function refreshCashHistory(
 }
 
 /**
+ * Years with proventos among the last 5 closed years. The long B3 history
+ * is joined with the last 12 months' events; an empty long history while the
+ * company paid recently means B3 did not answer, so the answer is "no data"
+ * (null), never 0.
+ */
+export function yearsInWindow(
+  longYears: readonly number[] | null,
+  recentYears: readonly number[],
+  thisYear: number,
+): number | null {
+  if (longYears === null) return null;
+  if (longYears.length === 0 && recentYears.length > 0) return null;
+  const all = new Set([...longYears, ...recentYears]);
+  return [...all].filter((y) => y >= thisYear - 5 && y <= thisYear - 1).length;
+}
+
+/**
  * Cash events of the ticker's own share class from the long B3 list. B3
  * types rows by class (ON, PN, PNA, PNB, UNT…); a company with one class
  * pays the same on every ticker. Null when it cannot be matched.
@@ -333,11 +350,11 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       highDate: range?.highDate ?? null,
       newLowLast5: range ? last5.includes(range.lowDate) : null,
       benchmarkSinceHigh: benchSinceHigh,
-      yearsWithProventos:
-        a.kind === "fii" || !cashYears.has(issuerCode(t))
-          ? null
-          : cashYears.get(issuerCode(t))!.filter((y) => y >= thisYear - 5 && y <= thisYear - 1)
-              .length,
+      yearsWithProventos: yearsInWindow(
+        a.kind === "fii" ? null : (cashYears.get(issuerCode(t)) ?? null),
+        cash.map((e) => Number(e.dataCom.slice(0, 4))),
+        thisYear,
+      ),
       monthsPaid12:
         known && a.kind === "fii"
           ? monthsWithCash(
