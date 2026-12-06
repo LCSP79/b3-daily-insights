@@ -192,17 +192,6 @@ export function rulePasses(r: OpportunityRow, id: string): boolean {
   return x ? x.ok === true : true;
 }
 
-/** Multiples (group "Múltiplos") with a red dot: worse than both the sector and the market. */
-export const MULTIPLE_KEYS = ["pl", "pvp", "evEbitda", "evEbit"] as const;
-
-export function redMultiples(r: OpportunityRow, bench: Benchmarks | undefined): number {
-  if (!bench) return 0;
-  return MULTIPLE_KEYS.filter((k) => {
-    const sec = r.sector ? (bench.bySector[r.sector]?.[k] ?? null) : null;
-    return benchVerdict(k, r[k], [sec, bench.market[k]]) === "bad";
-  }).length;
-}
-
 export function qualityDip(
   r: OpportunityRow,
 ): { ok: boolean; met: number; misses: string[] } | null {
