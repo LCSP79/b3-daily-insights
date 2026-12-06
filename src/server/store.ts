@@ -3,6 +3,8 @@ import type { AnyBulkWriteOperation, Db } from "mongodb";
 import type { CotahistQuote } from "@/core/cotahist";
 import type { Transaction } from "@/core/positions";
 import type { CorporateEvent } from "@/core/corporate-events";
+import type { FixedIncomeLot } from "@/core/fixed-income";
+import type { Filing } from "@/core/fundamentals";
 
 /**
  * MongoDB layer. Atlas free tier: 512 MB including indexes and about 100
@@ -18,6 +20,13 @@ export const COLLECTIONS = {
   digests: "digests",
   events: "corporate_events",
   issuers: "issuers",
+  rates: "rates",
+  cashFlows: "cash_flows",
+  fixedIncome: "fixed_income",
+  valuations: "valuations",
+  settings: "settings",
+  manualReceivables: "manual_receivables",
+  fundamentals: "fundamentals",
 } as const;
 
 /** One session's prices for one ticker. Prices are raw (unadjusted). */
@@ -42,6 +51,8 @@ export interface AssetDoc {
   _id: string; // ticker
   kind: string;
   name: string;
+  /** BDI code of the latest quote; 07/08 = company in recovery (extrajudicial/judicial). */
+  bdi?: string;
   spec: string;
   isin: string;
   firstSeen: string;
@@ -79,6 +90,19 @@ export interface IssuerDoc {
   lastStatus?: "ok" | "empty" | "error";
   lastMessage?: string;
   events?: number;
+  /** Long proventos history (B3 cash-dividend list), for "paid in 4 of 5 years". */
+  tradingName?: string | null;
+  /** CVM registration code, for the financial statements. */
+  codeCVM?: string | null;
+  cashYears?: number[];
+  /** Cash per share by share class and year (B3 cash-dividend list). */
+  cashByType?: Record<string, Record<string, number>>;
+  /** Each cash event (data-com, share class, value as declared). */
+  cashEvents?: { d: string; t: string; v: number }[];
+  /** 4 = carries cashEvents and codeCVM. */
+  cashHistoryVersion?: number;
+  cashHistoryFetched?: Date;
+  cashHistoryStatus?: "ok" | "not_found" | "error";
 }
 
 export interface DigestDoc {
@@ -130,6 +154,8 @@ export async function ensureSchema(db: Db): Promise<void> {
   await db.collection(COLLECTIONS.ingestRuns).createIndex({ startedAt: -1 });
   await db.collection(COLLECTIONS.events).createIndex({ isin: 1, dataCom: 1 });
   await db.collection(COLLECTIONS.issuers).createIndex({ lastFetched: 1 });
+  await db.collection(COLLECTIONS.rates).createIndex({ series: 1, date: 1 });
+  await db.collection(COLLECTIONS.cashFlows).createIndex({ date: 1 });
 }
 
 /**
@@ -168,7 +194,7 @@ export async function upsertAssets(db: Db, quotes: readonly CotahistQuote[]): Pr
     updateOne: {
       filter: { _id: q.ticker },
       update: {
-        $set: { kind: q.kind, name: q.shortName, spec: q.specification, isin: q.isin },
+        $set: { kind: q.kind, name: q.shortName, spec: q.specification, isin: q.isin, bdi: q.bdi },
         $max: { lastSeen: q.date },
         $min: { firstSeen: earliest.get(q.ticker)! },
       },
@@ -494,4 +520,307 @@ export async function issuerCoverage(
   const all = await issuersToRefresh(db, sinceIso, 100_000);
   const done = await fetchedIssuers(db);
   return { fetched: all.filter((i) => done.has(i.code)).length, total: all.length };
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 3: rates, cash flows, fixed income, valuations                */
+/* ------------------------------------------------------------------ */
+
+export interface RateDoc {
+  _id: string;
+  series: "cdi" | "aud";
+  date: string;
+  /** CDI: % per day. */
+  value?: number;
+  /** AUD: BRL per AUD. */
+  buy?: number;
+  sell?: number;
+}
+
+export async function saveRates(db: Db, docs: readonly RateDoc[]): Promise<number> {
+  if (docs.length === 0) return 0;
+  const r = await db.collection<RateDoc>(COLLECTIONS.rates).bulkWrite(
+    docs.map((d) => ({ replaceOne: { filter: { _id: d._id }, replacement: d, upsert: true } })),
+    { ordered: false },
+  );
+  return r.upsertedCount + r.modifiedCount;
+}
+
+export async function getCdi(db: Db, from = "2000-01-01", to = "9999-12-31") {
+  const docs = await db
+    .collection<RateDoc>(COLLECTIONS.rates)
+    .find({ series: "cdi", date: { $gte: from, $lte: to } }, { projection: { date: 1, value: 1 } })
+    .sort({ date: 1 })
+    .toArray();
+  return docs.map((d) => ({ date: d.date, value: d.value! }));
+}
+
+export async function lastRateDate(db: Db, series: RateDoc["series"]) {
+  const d = await db
+    .collection<RateDoc>(COLLECTIONS.rates)
+    .find({ series })
+    .sort({ date: -1 })
+    .limit(1)
+    .next();
+  return d?.date ?? null;
+}
+
+export async function latestAud(db: Db, onOrBefore = "9999-12-31") {
+  return db
+    .collection<RateDoc>(COLLECTIONS.rates)
+    .find({ series: "aud", date: { $lte: onOrBefore } })
+    .sort({ date: -1 })
+    .limit(1)
+    .next();
+}
+
+export interface CashFlowDoc {
+  _id: string;
+  date: string;
+  account: string;
+  type: "aporte" | "retirada";
+  amount: number;
+  source: string;
+}
+
+export async function upsertCashFlows(db: Db, docs: readonly CashFlowDoc[]) {
+  if (docs.length === 0) return { inserted: 0, existing: 0 };
+  const r = await db.collection<CashFlowDoc>(COLLECTIONS.cashFlows).bulkWrite(
+    docs.map((d) => ({
+      updateOne: { filter: { _id: d._id }, update: { $setOnInsert: d }, upsert: true },
+    })),
+    { ordered: false },
+  );
+  return { inserted: r.upsertedCount, existing: docs.length - r.upsertedCount };
+}
+
+export async function loadCashFlows(db: Db) {
+  return db.collection<CashFlowDoc>(COLLECTIONS.cashFlows).find().sort({ date: 1 }).toArray();
+}
+
+export async function deleteCashFlow(db: Db, id: string) {
+  await db.collection<CashFlowDoc>(COLLECTIONS.cashFlows).deleteOne({ _id: id });
+}
+
+export type FixedIncomeDoc = FixedIncomeLot & { _id: string; updatedAt: Date };
+
+export async function replaceFixedIncome(db: Db, lots: readonly FixedIncomeLot[]) {
+  const col = db.collection<FixedIncomeDoc>(COLLECTIONS.fixedIncome);
+  const now = new Date();
+  await col.bulkWrite(
+    lots.map((l) => ({
+      replaceOne: {
+        filter: { _id: l.id },
+        replacement: { ...l, _id: l.id, updatedAt: now },
+        upsert: true,
+      },
+    })),
+  );
+  // Drop lots no longer in the file.
+  await col.deleteMany({ _id: { $nin: lots.map((l) => l.id) } });
+  return lots.length;
+}
+
+export async function loadFixedIncome(db: Db): Promise<FixedIncomeLot[]> {
+  const docs = await db.collection<FixedIncomeDoc>(COLLECTIONS.fixedIncome).find().toArray();
+  return docs.map(({ _id, updatedAt, ...lot }) => {
+    void _id;
+    void updatedAt;
+    return lot;
+  });
+}
+
+export interface ValuationDoc {
+  _id: string; // date
+  date: string;
+  total: number;
+  /** BRL by asset class. */
+  byClass: Record<string, number>;
+  /** BRL by broker account (computed snapshots only). */
+  byAccount?: Record<string, number>;
+  /** "manual" = typed in the owner's workbook; "computed" = the app. */
+  source: "manual" | "computed";
+  savedAt: Date;
+}
+
+export async function saveValuations(db: Db, docs: readonly ValuationDoc[], keepManual = true) {
+  if (docs.length === 0) return 0;
+  const col = db.collection<ValuationDoc>(COLLECTIONS.valuations);
+  const filter = (d: ValuationDoc) =>
+    keepManual ? { _id: d._id, source: { $ne: "manual" as const } } : { _id: d._id };
+  let n = 0;
+  for (const d of docs) {
+    try {
+      const r = await col.replaceOne(filter(d), d, { upsert: true });
+      n += r.upsertedCount + r.modifiedCount;
+    } catch {
+      // Duplicate key: a manual snapshot exists for that date and wins.
+    }
+  }
+  return n;
+}
+
+export async function loadValuations(db: Db) {
+  return db.collection<ValuationDoc>(COLLECTIONS.valuations).find().sort({ date: 1 }).toArray();
+}
+
+export async function getSetting<T>(db: Db, id: string): Promise<T | null> {
+  const d = await db
+    .collection<{ _id: string; value: T }>(COLLECTIONS.settings)
+    .findOne({ _id: id });
+  return d?.value ?? null;
+}
+
+export async function setSetting<T>(db: Db, id: string, value: T) {
+  await db
+    .collection<{ _id: string; value: T; updatedAt: Date }>(COLLECTIONS.settings)
+    .updateOne({ _id: id }, { $set: { value, updatedAt: new Date() } }, { upsert: true });
+}
+
+/** Most recent date with any stored quote. */
+export async function latestQuoteDate(db: Db): Promise<string | null> {
+  const d = await db
+    .collection<QuoteDoc>(COLLECTIONS.quotes)
+    .find({}, { projection: { date: 1 } })
+    .sort({ date: -1 })
+    .limit(1)
+    .next();
+  return d ? dateToIso(d.date) : null;
+}
+
+/** Short company/fund names from B3's quote files (e.g. "PETROBRAS"), by ticker. */
+export async function getAssetNames(db: Db, tickers: readonly string[]) {
+  const docs = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find({ _id: { $in: [...tickers] } }, { projection: { name: 1 } })
+    .toArray();
+  return new Map(docs.map((d) => [d._id, d.name?.trim() ?? ""]));
+}
+
+export interface ManualReceivableDoc {
+  _id: string;
+  account: string;
+  ticker: string;
+  cashKind: string;
+  paymentDate: string;
+  units: number;
+  gross: number;
+  net: number;
+  note?: string;
+}
+
+/** Replace the manual receivables with the seed's content. */
+export async function replaceManualReceivables(db: Db, docs: readonly ManualReceivableDoc[]) {
+  const col = db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables);
+  await col.deleteMany({ _id: { $nin: docs.map((d) => d._id) } });
+  if (docs.length)
+    await col.bulkWrite(
+      docs.map((d) => ({ replaceOne: { filter: { _id: d._id }, replacement: d, upsert: true } })),
+    );
+  return docs.length;
+}
+
+export async function loadManualReceivables(db: Db) {
+  return db.collection<ManualReceivableDoc>(COLLECTIONS.manualReceivables).find().toArray();
+}
+
+export const CASH_HISTORY_VERSION = 4;
+
+/** Years with cash proventos per issuer code, where the long history is loaded. */
+export async function getCashYears(db: Db, codes: readonly string[]) {
+  const docs = await getCashHistories(db, codes);
+  return new Map([...docs].map(([k, d]) => [k, d.cashYears ?? []]));
+}
+
+export async function getCashHistories(db: Db, codes: readonly string[]) {
+  const docs = await db
+    .collection<IssuerDoc>(COLLECTIONS.issuers)
+    .find(
+      { _id: { $in: [...codes] }, cashHistoryStatus: "ok" },
+      { projection: { cashYears: 1, cashByType: 1, cashEvents: 1, codeCVM: 1 } },
+    )
+    .toArray();
+  return new Map(docs.map((d) => [d._id, d]));
+}
+
+export async function saveCashHistory(
+  db: Db,
+  code: string,
+  update: Pick<
+    IssuerDoc,
+    | "tradingName"
+    | "codeCVM"
+    | "cashYears"
+    | "cashByType"
+    | "cashEvents"
+    | "cashHistoryStatus"
+    | "cashHistoryVersion"
+  >,
+) {
+  await db
+    .collection<IssuerDoc>(COLLECTIONS.issuers)
+    .updateOne(
+      { _id: code },
+      { $set: { ...update, cashHistoryFetched: new Date() }, $setOnInsert: { kind: "company" } },
+      { upsert: true },
+    );
+}
+
+/** Of `codes`, those whose long history is missing or older than `staleBefore`. */
+export async function cashHistoryToRefresh(db: Db, codes: readonly string[], staleBefore: Date) {
+  const fresh = new Set(
+    (
+      await db
+        .collection<IssuerDoc>(COLLECTIONS.issuers)
+        .find(
+          {
+            _id: { $in: [...codes] },
+            cashHistoryFetched: { $gte: staleBefore },
+            cashHistoryVersion: CASH_HISTORY_VERSION,
+          },
+          { projection: { _id: 1 } },
+        )
+        .toArray()
+    ).map((d) => d._id),
+  );
+  return codes.filter((c) => !fresh.has(c));
+}
+
+/* ------------------------------------------------------------------ */
+/* CVM filings (fundamentals)                                          */
+/* ------------------------------------------------------------------ */
+
+export type FilingDoc = Filing & { _id: string; savedAt: Date };
+
+export async function saveFilings(db: Db, filings: readonly Filing[]) {
+  if (filings.length === 0) return 0;
+  const now = new Date();
+  const ops = filings.map((f) => ({
+    replaceOne: {
+      filter: { _id: `${f.cvm}|${f.dtRefer}|${f.kind}` },
+      replacement: { ...f, _id: `${f.cvm}|${f.dtRefer}|${f.kind}`, savedAt: now },
+      upsert: true,
+    },
+  }));
+  for (let i = 0; i < ops.length; i += BATCH)
+    await db.collection<FilingDoc>(COLLECTIONS.fundamentals).bulkWrite(ops.slice(i, i + BATCH), {
+      ordered: false,
+    });
+  return filings.length;
+}
+
+export async function loadFilings(db: Db, cvms: readonly string[]) {
+  const docs = await db
+    .collection<FilingDoc>(COLLECTIONS.fundamentals)
+    .find({ cvm: { $in: [...cvms] } })
+    .toArray();
+  const out = new Map<string, Filing[]>();
+  for (const { _id, savedAt, ...f } of docs) {
+    void _id;
+    void savedAt;
+    let list = out.get(f.cvm);
+    if (!list) out.set(f.cvm, (list = []));
+    list.push(f);
+  }
+  return out;
 }

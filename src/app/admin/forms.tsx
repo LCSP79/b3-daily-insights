@@ -8,6 +8,9 @@ import {
   ingestYearAction,
   previewDigestAction,
   refreshEventsAction,
+  refreshBcbAction,
+  refreshCashHistoryAction,
+  refreshCvmAction,
   sendDigestAction,
   type ActionState,
 } from "./actions";
@@ -33,7 +36,7 @@ export function ImportSeedForm() {
   return (
     <form action={action}>
       <button type="submit" disabled={pending}>
-        Importar operações do arquivo inicial
+        Importar carteira, aportes e renda fixa do arquivo inicial
       </button>
       <Result state={state} pending={pending} />
     </form>
@@ -111,6 +114,42 @@ export function RefreshEventsForm() {
     <form action={action}>
       <button type="submit" disabled={pending}>
         Atualizar proventos (carteira + próximo lote)
+      </button>
+      <Result state={state} pending={pending} />
+    </form>
+  );
+}
+
+export function RefreshBcbForm() {
+  const [state, action, pending] = useActionState(refreshBcbAction, null);
+  return (
+    <form action={action}>
+      <button type="submit" disabled={pending}>
+        Atualizar CDI, dólar australiano e Focus
+      </button>
+      <Result state={state} pending={pending} />
+    </form>
+  );
+}
+
+export function RefreshCashHistoryForm() {
+  const [state, action, pending] = useActionState(refreshCashHistoryAction, null);
+  return (
+    <form action={action}>
+      <button type="submit" disabled={pending}>
+        Carregar histórico de proventos (5 anos)
+      </button>
+      <Result state={state} pending={pending} />
+    </form>
+  );
+}
+
+export function RefreshCvmForm() {
+  const [state, action, pending] = useActionState(refreshCvmAction, null);
+  return (
+    <form action={action}>
+      <button type="submit" disabled={pending}>
+        Carregar balanços da CVM
       </button>
       <Result state={state} pending={pending} />
     </form>

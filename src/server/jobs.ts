@@ -13,12 +13,14 @@ import { computePositions, openPositions, type Transaction } from "@/core/positi
 import { parseTransactionsCsv } from "@/core/seed";
 import { buildDailyPosition, type Quote } from "@/core/report";
 import { generateInsights } from "@/core/insights";
-import { PROVISIONAL_RULES, runScreen, type Candidate } from "@/core/screen";
+import type { Candidate } from "@/core/screen";
 import { digestSubject, renderDigestText, type Digest } from "@/core/digest";
 import { parseDaily, parseYear, type DownloadOptions } from "./b3";
 import { fetchSupplement, type IssuerKind } from "./b3-events";
 import { ingestCrypto } from "./crypto";
 import {
+  getCdi,
+  loadFixedIncome,
   ensureSchema,
   finishRun,
   getBars,
@@ -40,6 +42,8 @@ import {
   type AssetDoc,
 } from "./store";
 import { sendEmail, type SendEmail } from "./email";
+import { valueFixedIncome } from "@/core/fixed-income";
+import { dipScreenForDigest } from "./opportunities";
 
 /* ------------------------------------------------------------------ */
 /* Ingest                                                              */
@@ -258,7 +262,7 @@ export async function refreshNextBatch(
 }
 
 /** Per-ticker events (via ISIN). */
-async function eventsForTickers(db: Db, tickers: readonly string[]) {
+export async function eventsForTickers(db: Db, tickers: readonly string[]) {
   const isins = await getIsins(db, tickers);
   const byIsin = await getEventsByIsin(db, [...new Set(isins.values())]);
   const out = new Map<string, CorporateEvent[]>();
@@ -305,7 +309,7 @@ export function shareEventsAsTransactions(
   return out;
 }
 
-function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
+export function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
   return events.map((e) =>
     e.kind === "cash"
       ? { exDate: e.exDate, kind: "cash" as const, amountPerUnit: e.amount }
@@ -319,13 +323,66 @@ function toActions(events: readonly CorporateEvent[]): CorporateAction[] {
 
 /** Build the three-section digest for a session from what is in the database. */
 export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> {
+  const lots = await loadFixedIncome(db);
+  const otherAssetsValue = valueFixedIncome(lots, sessionDate, await getCdi(db)).reduce(
+    (sum, v) => sum + v.value,
+    0,
+  );
+  const { position, insights } = await buildHoldings(db, sessionDate, { otherAssetsValue });
+  // The owner's buy-the-dip rules (approved 06/12/2026); see src/core/dip.ts.
+  const screen = await dipScreenForDigest(db, sessionDate);
+  return { sessionDate, position, insights, screen };
+}
+
+export interface UpcomingDistribution {
+  ticker: string;
+  exDate: string;
+  payDate?: string;
+  amountPerUnit: number;
+  kind: "dividendo" | "jcp" | "rendimento";
+}
+
+/** B3 and crypto holdings on a session: position table, insights and events. */
+export interface Receivable {
+  ticker: string;
+  account: string;
+  cashKind: string;
+  /** Empty for manual entries copied from the broker. */
+  dataCom: string;
+  /** "b3" = computed from B3 events and the trade history; "manual" = typed from the broker's screen. */
+  source?: "b3" | "manual";
+  paymentDate?: string;
+  units: number;
+  gross: number;
+  /** Estimate after the 15% withheld on JCP (some JCP now withhold 17,5%); other proventos are exempt. */
+  net: number;
+}
+
+export const JCP_WITHHOLDING = 0.15;
+
+export async function buildHoldings(
+  db: Db,
+  sessionDate: string,
+  opts: {
+    account?: string;
+    /**
+     * Proventos paid after this date are not in the account cash figure yet,
+     * so they count as receivable. Defaults to the session.
+     */
+    cashAsOf?: string;
+    /** Fixed income + cash of the same scope, so concentration uses the whole portfolio. */
+    otherAssetsValue?: number;
+  } = {},
+) {
   const stored = await loadTransactions(db);
   const tickers = [...new Set(stored.map((t) => t.ticker))];
   const events = await eventsForTickers(db, tickers);
   const transactions = [...stored, ...shareEventsAsTransactions(events, stored, sessionDate)];
 
-  const positions = openPositions(computePositions(transactions, { asOf: sessionDate }));
-  const held = positions.map((p) => p.ticker);
+  const positions = openPositions(computePositions(transactions, { asOf: sessionDate })).filter(
+    (p) => !opts.account || p.account === opts.account,
+  );
+  const held = [...new Set(positions.map((p) => p.ticker))];
   const prevDate = previousTradingDay(sessionDate);
 
   const closes = await getCloses(db, held, [sessionDate, prevDate]);
@@ -348,7 +405,10 @@ export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> 
   }
 
   // Income received: units held at each data-com × value per unit (gross).
+  // Those not paid yet (or paid after the cash figure's date) are receivable.
   const incomeReceived = new Map<string, number>();
+  const receivables: Receivable[] = [];
+  const cashAsOf = opts.cashAsOf ?? sessionDate;
   for (const p of positions) {
     let total = 0;
     for (const e of events.get(p.ticker) ?? []) {
@@ -360,9 +420,26 @@ export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> 
       )
         continue;
       const atDataCom = computePositions(transactions, { asOf: e.dataCom }).find(
-        (x) => x.ticker === p.ticker,
+        (x) => x.ticker === p.ticker && x.account === p.account,
       );
-      total += (atDataCom?.quantity ?? 0) * e.amount;
+      const units = atDataCom?.quantity ?? 0;
+      total += units * e.amount;
+      const pending = e.paymentDate
+        ? e.paymentDate > cashAsOf
+        : e.dataCom > addDays(sessionDate, -400); // payment date not set yet
+      if (pending && units > 0) {
+        const gross = units * e.amount;
+        receivables.push({
+          ticker: p.ticker,
+          account: p.account,
+          cashKind: e.cashKind,
+          dataCom: e.dataCom,
+          paymentDate: e.paymentDate,
+          units,
+          gross,
+          net: e.cashKind === "jcp" ? gross * (1 - JCP_WITHHOLDING) : gross,
+        });
+      }
     }
     if (total > 0) incomeReceived.set(p.ticker, total);
   }
@@ -398,15 +475,28 @@ export async function buildDigest(db: Db, sessionDate: string): Promise<Digest> 
       }),
   );
 
-  const insights = generateInsights(position, { range52w, upcomingDistributions });
-  const screen = runScreen(await screenCandidates(db, sessionDate), PROVISIONAL_RULES, {
-    excludeTickers: new Set(held),
+  const insights = generateInsights(position, {
+    range52w,
+    upcomingDistributions,
+    portfolioTotal:
+      opts.otherAssetsValue !== undefined
+        ? position.total.marketValue + opts.otherAssetsValue
+        : undefined,
   });
-
-  return { sessionDate, position, insights, screen };
+  return {
+    position,
+    insights,
+    held,
+    transactions,
+    events,
+    upcomingDistributions: upcomingDistributions as UpcomingDistribution[],
+    receivables: receivables.sort((a, b) =>
+      (a.paymentDate ?? "9").localeCompare(b.paymentDate ?? "9"),
+    ),
+  };
 }
 
-async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[]> {
+export async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[]> {
   const bars = await getBars(db, addDays(sessionDate, -100), sessionDate);
   const kinds = new Map(
     (
@@ -458,6 +548,43 @@ async function screenCandidates(db: Db, sessionDate: string): Promise<Candidate[
       return3m,
       dividendYield12m,
       avgVolume20d: vols.length >= 15 ? vols.reduce((s, v) => s + v, 0) / vols.length : undefined,
+    });
+  }
+  return out;
+}
+
+export interface Performance {
+  return3m: number | null;
+  return6m: number | null;
+  returnYtd: number | null;
+  return12m: number | null;
+}
+
+/**
+ * Total return (prices adjusted for splits and proventos) over 3, 6 and 12
+ * months and year to date, for a few tickers.
+ */
+export async function performanceFor(
+  db: Db,
+  tickers: readonly string[],
+  sessionDate: string,
+): Promise<Map<string, Performance>> {
+  const out = new Map<string, Performance>();
+  if (tickers.length === 0) return out;
+  const bars = await getBars(db, addDays(sessionDate, -380), sessionDate, tickers);
+  const events = await eventsForTickers(db, tickers);
+  const yearEnd = `${Number(sessionDate.slice(0, 4)) - 1}-12-31`;
+  for (const t of tickers) {
+    const series = adjustSeries(
+      bars.filter((b) => b.ticker === t).map((b) => ({ date: b.date, close: b.close })),
+      toActions(events.get(t) ?? []),
+    );
+    const r = (from: string) => periodReturn(series, from, sessionDate);
+    out.set(t, {
+      return3m: r(addDays(sessionDate, -91)),
+      return6m: r(addDays(sessionDate, -182)),
+      returnYtd: r(yearEnd),
+      return12m: r(addDays(sessionDate, -365)),
     });
   }
   return out;

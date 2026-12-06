@@ -1,0 +1,9 @@
+account,ticker,kind,payment_date,units,gross,net,note
+XP,CMIG4,jcp,2027-12-30,300,34.50,28.46,"XP screen 06/12/2026; shares sold before the app's trade history"
+XP,CMIG4,jcp,2027-06-30,300,34.50,28.46,"XP screen 06/12/2026; shares sold before the app's trade history"
+XP,VIVT3,jcp,2027-04-30,14,1.59,1.31,"XP screen 06/12/2026; shares sold before the app's trade history"
+XP,CMIG4,jcp,2026-12-30,500,52.84,44.91,"XP screen 06/12/2026; shares sold before the app's trade history"
+XP,CMIG4,jcp,2026-12-30,300,35.52,30.19,"XP screen 06/12/2026; shares sold before the app's trade history"
+XP,CMIG4,dividendo,2026-12-30,300,35.45,35.45,"XP screen 06/12/2026; shares sold before the app's trade history"
+XP,VIVT3,jcp,2026-12-15,28,2.84,2.34,"XP screen 06/12/2026; shares sold before the app's trade history"
+XP,VIVT3,jcp,2026-12-15,13,0.81,0.67,"XP screen 06/12/2026; shares sold before the app's trade history"

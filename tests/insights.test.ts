@@ -129,3 +129,18 @@ describe("generateInsights", () => {
     expect(quiet.filter((i) => i.rule === "day-move")).toHaveLength(0);
   });
 });
+
+describe("concentration against the whole portfolio", () => {
+  it("uses fixed income and cash too when the total is given", () => {
+    const flagged = (portfolioTotal?: number) =>
+      generateInsights(report, { portfolioTotal }).filter(
+        (i) => i.rule === "concentration-portfolio",
+      );
+    expect(flagged()).toHaveLength(1);
+    expect(flagged()[0]!.text).toContain("da carteira de renda variável");
+    // With a large fixed-income position, no single stock is above 25% of everything.
+    expect(flagged(report.total.marketValue * 10)).toEqual([]);
+    const big = flagged(report.total.marketValue * 1.2);
+    expect(big[0]!.text).toContain("do patrimônio total");
+  });
+});

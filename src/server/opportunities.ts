@@ -1,0 +1,469 @@
+import type { Db } from "mongodb";
+import { adjustSeries, periodReturn, rangeOver } from "@/core/adjust";
+import { addDays, nextTradingDay, tradingDaysBetween } from "@/core/calendar";
+import { issuerCode, type CorporateEvent } from "@/core/corporate-events";
+import {
+  evaluateDip,
+  type DipFundamentals,
+  historyYields,
+  lastVsAverage,
+  monthsWithCash,
+  type DipKind,
+  type DipMetrics,
+  type DipResult,
+} from "@/core/dip";
+import { computePositions, openPositions } from "@/core/positions";
+import { summarize, valuation } from "@/core/fundamentals";
+import type { ScreenResult } from "@/core/screen";
+import { eventsForTickers, toActions } from "./jobs";
+import { fetchCashHistory, fetchCompany, shareClassOf } from "./b3-history";
+import {
+  COLLECTIONS,
+  fetchedIssuers,
+  getBars,
+  getCashHistories,
+  loadFilings,
+  CASH_HISTORY_VERSION,
+  saveCashHistory,
+  cashHistoryToRefresh,
+  loadTransactions,
+  type AssetDoc,
+} from "./store";
+
+export const BENCHMARK = "BOVA11";
+/** Décio Bazin's ceiling price: the price at which the average dividend yields 6%. */
+export const BAZIN_YIELD = 0.06;
+const KINDS: DipKind[] = ["stock", "unit", "fii"];
+const RECOVERY_BDI = new Set(["07", "08"]);
+
+/** Average daily volume over the last 20 sessions, and the tickers above the rules' floors. */
+async function liquidity(db: Db, sessionDate: string, byTicker: Map<string, AssetDoc>) {
+  const last20 = new Set(tradingDaysBetween(addDays(sessionDate, -40), sessionDate).slice(-20));
+  const month = await getBars(db, addDays(sessionDate, -40), sessionDate);
+  const volumes = new Map<string, number[]>();
+  for (const b of month) {
+    if (!byTicker.has(b.ticker) || !last20.has(b.date)) continue;
+    let v = volumes.get(b.ticker);
+    if (!v) volumes.set(b.ticker, (v = []));
+    v.push(b.volume);
+  }
+  const avgVolume = new Map<string, number>();
+  for (const [t, v] of volumes)
+    if (v.length >= 15) avgVolume.set(t, v.reduce((s, x) => s + x, 0) / v.length);
+  const liquid = [...avgVolume]
+    .filter(([t, v]) => v >= (byTicker.get(t)!.kind === "fii" ? 2_000_000 : 10_000_000))
+    .map(([t]) => t);
+  return { avgVolume, liquid };
+}
+
+async function screenAssets(db: Db) {
+  const assets = await db
+    .collection<AssetDoc>(COLLECTIONS.assets)
+    .find({ kind: { $in: KINDS } })
+    .toArray();
+  return new Map(assets.map((a) => [a._id, a]));
+}
+
+/**
+ * Load the long proventos history (years with cash events) for the issuers
+ * of liquid stocks and of holdings, oldest-fetched first, until the deadline.
+ */
+export async function refreshCashHistory(
+  db: Db,
+  sessionDate: string,
+  opts: { deadline?: number; fetchImpl?: typeof fetch; staleDays?: number } = {},
+) {
+  const byTicker = await screenAssets(db);
+  const { liquid } = await liquidity(db, sessionDate, byTicker);
+  const heldTickers = openPositions(
+    computePositions(await loadTransactions(db), { asOf: sessionDate }),
+  ).map((p) => p.ticker);
+  const stockTickers = [...new Set([...liquid, ...heldTickers])].filter(
+    (t) => byTicker.get(t) && byTicker.get(t)!.kind !== "fii",
+  );
+  const codes = [...new Set(stockTickers.map(issuerCode))].sort();
+  const stale = new Date(Date.now() - (opts.staleDays ?? 30) * 86_400_000);
+  const todo = await cashHistoryToRefresh(db, codes, stale);
+  const sinceYear = Number(sessionDate.slice(0, 4)) - 6;
+  let done = 0;
+  const errors: string[] = [];
+  for (const code of todo) {
+    if (opts.deadline && Date.now() > opts.deadline) break;
+    try {
+      const company = await fetchCompany(code, { fetchImpl: opts.fetchImpl });
+      const name = company?.tradingName;
+      if (!name) {
+        await saveCashHistory(db, code, { tradingName: null, cashHistoryStatus: "not_found" });
+      } else {
+        const h = await fetchCashHistory(name, sinceYear, { fetchImpl: opts.fetchImpl });
+        await saveCashHistory(db, code, {
+          tradingName: name,
+          codeCVM: company?.codeCVM ?? null,
+          cashYears: h.years,
+          cashByType: h.byType,
+          cashEvents: h.events,
+          cashHistoryStatus: "ok",
+          cashHistoryVersion: CASH_HISTORY_VERSION,
+        });
+      }
+      done++;
+    } catch (err) {
+      errors.push(`${code}: ${err instanceof Error ? err.message : err}`);
+      await saveCashHistory(db, code, { cashHistoryStatus: "error" });
+    }
+  }
+  return { total: codes.length, todo: todo.length, done, remaining: todo.length - done, errors };
+}
+
+/**
+ * Cash events of the ticker's own share class from the long B3 list. B3
+ * types rows by class (ON, PN, PNA, PNB, UNT…); a company with one class
+ * pays the same on every ticker. Null when it cannot be matched.
+ */
+export function ownClassCash(
+  h: { cashEvents?: { d: string; t: string; v: number }[] } | undefined,
+  spec: string | undefined,
+) {
+  if (!h?.cashEvents) return null;
+  const norm = (x: string) => x.replace(/\s+/g, "").toUpperCase();
+  const cls = shareClassOf(spec);
+  const types = [...new Set(h.cashEvents.map((e) => norm(e.t)))];
+  let own: string | null = null;
+  if (cls && types.includes(norm(cls))) own = norm(cls);
+  else if (types.length === 1) own = types[0]!;
+  else if (cls?.startsWith("PN") && types.filter((x) => x.startsWith("PN")).length === 1)
+    own = types.find((x) => x.startsWith("PN"))!;
+  return own ? h.cashEvents.filter((e) => norm(e.t) === own) : null;
+}
+
+export interface DipRow extends DipResult {
+  name: string;
+  held: boolean;
+  /**
+   * Dividend yield per calendar year, aligned with DipScreen.dyYears: cash
+   * per share with data-com in the year ÷ the year's last close (this year:
+   * so far ÷ today's close). Null when the history is not loaded.
+   */
+  dyByYear: (number | null)[];
+  /**
+   * Average cash per share over the last 5 closed years, the Bazin ceiling
+   * price (that average ÷ 6%) and the margin of the current price to it.
+   */
+  avgCash5: number | null;
+  bazinCeiling: number | null;
+}
+
+export interface DipScreen {
+  sessionDate: string;
+  /** Every asset that passed, best first. */
+  hits: DipRow[];
+  /** Holdings that did not pass, with the reasons. */
+  heldOthers: DipRow[];
+  /** Assets examined after the liquidity pre-filter. */
+  examined: number;
+  /** The five years of DipRow.dyByYear, oldest first, ending with this year. */
+  dyYears: number[];
+  /** Per asset type: how many examined, and how many failed (or lacked data for) each rule. */
+  funnel: {
+    kind: "stock" | "fii";
+    examined: number;
+    byRule: { id: string; failed: number; missing: number }[];
+  }[];
+}
+
+/**
+ * Run the owner's buy-the-dip rules over the B3 universe. Liquidity is
+ * checked first on a month of bars; only liquid assets (and holdings) get
+ * the year of history and proventos needed by the other rules.
+ */
+export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScreen> {
+  const byTicker = await screenAssets(db);
+
+  const held = new Set(
+    openPositions(computePositions(await loadTransactions(db), { asOf: sessionDate }))
+      .filter((p) => byTicker.has(p.ticker))
+      .map((p) => p.ticker),
+  );
+
+  // 1. Liquidity on the last 20 sessions.
+  const { avgVolume, liquid } = await liquidity(db, sessionDate, byTicker);
+  const tickers = [...new Set([...liquid, ...held])];
+
+  // 2. A year of bars and the proventos history for those.
+  const bars = await getBars(db, addDays(sessionDate, -380), sessionDate, [...tickers, BENCHMARK]);
+  const events = await eventsForTickers(db, tickers);
+  const fetched = await fetchedIssuers(db);
+  // Long history (B3 cash-dividend list); the supplement keeps only ~12 months.
+  const allHistories = await getCashHistories(db, [...new Set(tickers.map(issuerCode))]);
+  const cashYears = new Map([...allHistories].map(([k, d]) => [k, d.cashYears ?? []]));
+  const thisYear = Number(sessionDate.slice(0, 4));
+  const series = new Map<string, { date: string; close: number }[]>();
+  for (const b of bars) {
+    let s = series.get(b.ticker);
+    if (!s) series.set(b.ticker, (s = []));
+    s.push({ date: b.date, close: b.close });
+  }
+  const bench = adjustSeries(series.get(BENCHMARK) ?? [], []);
+  const yearAgo = addDays(sessionDate, -365);
+  const yearEnd = `${Number(sessionDate.slice(0, 4)) - 1}-12-31`;
+
+  // Last close of each closed year (five years back): the last bar in the final
+  // weeks of December (B3 skips the last business day of the year, which varies).
+  const decBars = (
+    await Promise.all(
+      [5, 4, 3, 2, 1].map((k) =>
+        getBars(db, `${thisYear - k}-12-10`, `${thisYear - k}-12-31`, tickers),
+      ),
+    )
+  ).flat();
+  const yearEndClose = new Map<string, { date: string; close: number }>();
+  for (const b of decBars) {
+    const k = `${b.ticker}|${b.date.slice(0, 4)}`;
+    const cur = yearEndClose.get(k);
+    if (!cur || b.date > cur.date) yearEndClose.set(k, { date: b.date, close: b.close });
+  }
+
+  // Financial statements (CVM) of the companies behind the stocks.
+  const cvmOf = (t: string) => allHistories.get(issuerCode(t))?.codeCVM ?? null;
+  const filings = await loadFilings(db, [
+    ...new Set(tickers.map(cvmOf).filter((c): c is string => Boolean(c))),
+  ]);
+  const fundamentalsOf = (t: string, price: number): DipFundamentals | null => {
+    const cvm = cvmOf(t);
+    const f = cvm ? summarize(filings.get(cvm) ?? []) : null;
+    if (!f || price <= 0) return null;
+    const v = valuation(
+      f,
+      price,
+      f.annual.map((a) => yearEndClose.get(`${t}|${a.year}`)?.close ?? null),
+    );
+    return {
+      dtRefer: f.dtRefer,
+      financial: f.financial,
+      netIncomeTtm: f.netIncomeTtm,
+      netDebt: f.netDebt,
+      ...v,
+    };
+  };
+
+  const results: DipRow[] = [];
+  for (const t of tickers) {
+    const a = byTicker.get(t)!;
+    const raw = series.get(t) ?? [];
+    if (raw.length === 0 || raw.at(-1)!.date !== sessionDate) {
+      if (!held.has(t)) continue;
+    }
+    // Without event data a split looks like a crash: leave those metrics unknown.
+    const known = fetched.has(issuerCode(t));
+    const supplement = (events.get(t) ?? []) as CorporateEvent[];
+    // Stocks: cash events from the long B3 list when loaded, so windows that
+    // start more than ~12 months back (12-month return, DY 12m) are complete.
+    const longCash =
+      a.kind === "fii" ? null : ownClassCash(allHistories.get(issuerCode(t)), a.spec);
+    const ev: CorporateEvent[] = longCash
+      ? [
+          ...supplement.filter((e) => e.kind !== "cash"),
+          ...longCash.map(
+            (e) =>
+              ({
+                kind: "cash",
+                isin: a.isin,
+                cashKind: "dividendo",
+                label: "",
+                amount: e.v,
+                dataCom: e.d,
+                exDate: nextTradingDay(e.d),
+              }) as CorporateEvent,
+          ),
+        ]
+      : supplement;
+    const cash = ev.filter(
+      (e): e is Extract<CorporateEvent, { kind: "cash" }> => e.kind === "cash",
+    );
+    const adj = known ? adjustSeries(raw, toActions(ev)) : [];
+    const range = adj.length >= 120 ? rangeOver(adj, yearAgo, sessionDate) : null;
+    const lastAdj = adj.at(-1);
+    const last5 = adj.slice(-5).map((b) => b.date);
+    const r = (from: string) => (adj.length ? periodReturn(adj, from, sessionDate) : null);
+    const benchSinceHigh =
+      range && bench.length ? periodReturn(bench, range.highDate, sessionDate) : null;
+    const close = raw.at(-1)?.close ?? 0;
+
+    // Bazin ceiling from the long history, in today's share basis.
+    const avgCash5 = longCash
+      ? historyYields({
+          cash: longCash,
+          shareEvents: supplement.filter(
+            (e): e is Extract<CorporateEvent, { kind: "split" | "reverse_split" | "bonus" }> =>
+              e.kind !== "cash",
+          ),
+          years: [],
+          yearEnds: [],
+          close,
+          thisYear,
+        }).avgCash5
+      : null;
+    const m: DipMetrics = {
+      ticker: t,
+      kind: a.kind as DipKind,
+      close,
+      bazinCeiling: avgCash5 === null ? null : avgCash5 / BAZIN_YIELD,
+      fund: a.kind === "fii" ? null : fundamentalsOf(t, close),
+      avgVolume20d: avgVolume.get(t) ?? null,
+      listedSince: a.firstSeen ?? null,
+      inRecovery: a.bdi ? RECOVERY_BDI.has(a.bdi) : null,
+      drawdown52w: range && lastAdj ? lastAdj.adjClose / range.high - 1 : null,
+      highDate: range?.highDate ?? null,
+      newLowLast5: range ? last5.includes(range.lowDate) : null,
+      benchmarkSinceHigh: benchSinceHigh,
+      yearsWithProventos:
+        a.kind === "fii" || !cashYears.has(issuerCode(t))
+          ? null
+          : cashYears.get(issuerCode(t))!.filter((y) => y >= thisYear - 5 && y <= thisYear - 1)
+              .length,
+      monthsPaid12:
+        known && a.kind === "fii"
+          ? monthsWithCash(
+              cash.map((e) => e.exDate),
+              sessionDate,
+            )
+          : null,
+      lastVsAverage: known && a.kind === "fii" ? lastVsAverage(cash, sessionDate) : null,
+      // Proventos with ex-date in the last 12 months ÷ today's price, each
+      // amount brought to today's share basis (a bonus or split in between).
+      dividendYield12m:
+        known && close > 0
+          ? cash
+              .filter((e) => e.exDate > yearAgo && e.exDate <= sessionDate)
+              .reduce(
+                (sum, e) =>
+                  sum +
+                  e.amount /
+                    ev
+                      .filter((s) => s.kind !== "cash" && s.exDate > e.exDate)
+                      .reduce((f, s) => f * ("ratio" in s ? s.ratio : 1), 1),
+                0,
+              ) / close
+          : null,
+      return3m: r(addDays(sessionDate, -91)),
+      return6m: r(addDays(sessionDate, -182)),
+      returnYtd: r(yearEnd),
+      return12m: r(yearAgo),
+    };
+    results.push({
+      ...evaluateDip(m, sessionDate),
+      name: a.name?.trim() ?? "",
+      held: held.has(t),
+      dyByYear: [],
+      avgCash5,
+      bazinCeiling: m.bazinCeiling,
+    });
+  }
+
+  const hits = results.filter((x) => x.passes).sort((x, y) => y.score - x.score);
+  const heldOthers = results
+    .filter((x) => !x.passes && x.held)
+    .sort((x, y) => x.metrics.ticker.localeCompare(y.metrics.ticker));
+  // Yearly DY for the rows shown (passing assets and holdings).
+  const dyYears = [4, 3, 2, 1, 0].map((k) => thisYear - k);
+  const shown = [...hits, ...heldOthers];
+  const histories = await getCashHistories(db, [
+    ...new Set(shown.map((x) => issuerCode(x.metrics.ticker))),
+  ]);
+  for (const x of shown) {
+    const t = x.metrics.ticker;
+    const asset = byTicker.get(t)!;
+    // Splits, reverse splits and bonuses of this ticker, to bring old per-share
+    // amounts and prices to today's share basis.
+    const shareEvents = ((events.get(t) ?? []) as CorporateEvent[]).filter(
+      (e): e is Extract<CorporateEvent, { kind: "split" | "reverse_split" | "bonus" }> =>
+        e.kind !== "cash",
+    );
+    const yearEnd = (i: number) =>
+      i === dyYears.length - 1
+        ? { date: sessionDate, close: x.metrics.close }
+        : (yearEndClose.get(`${t}|${dyYears[i]}`) ?? null);
+    if (asset.kind === "fii") {
+      // FIIs: only the ~12 months the B3 supplement keeps; this year only.
+      const ev = ((events.get(t) ?? []) as CorporateEvent[]).filter(
+        (e): e is Extract<CorporateEvent, { kind: "cash" }> => e.kind === "cash",
+      );
+      const ytd = ev
+        .filter((e) => e.dataCom.startsWith(String(thisYear)))
+        .reduce((sum, e) => sum + e.amount, 0);
+      x.dyByYear = dyYears.map((_, i) =>
+        i === dyYears.length - 1 && fetched.has(issuerCode(t)) && x.metrics.close > 0
+          ? ytd / x.metrics.close
+          : null,
+      );
+      continue;
+    }
+    const cashEvents = ownClassCash(histories.get(issuerCode(t)), asset.spec);
+    if (cashEvents) {
+      const r = historyYields({
+        cash: cashEvents,
+        shareEvents,
+        years: dyYears,
+        yearEnds: dyYears.map((_, i) => yearEnd(i)),
+        close: x.metrics.close,
+        thisYear,
+      });
+      x.avgCash5 = r.avgCash5;
+      x.bazinCeiling = r.avgCash5 / BAZIN_YIELD;
+      x.dyByYear = r.dyByYear;
+    } else {
+      x.dyByYear = dyYears.map(() => null);
+    }
+  }
+
+  const funnel = (["stock", "fii"] as const).map((group) => {
+    const mine = results.filter((x) =>
+      group === "fii" ? x.metrics.kind === "fii" : x.metrics.kind !== "fii",
+    );
+    const ids = [...new Set(mine.flatMap((x) => [...x.failedIds, ...x.missingIds]))];
+    return {
+      kind: group,
+      examined: mine.length,
+      byRule: ids
+        .map((id) => ({
+          id,
+          failed: mine.filter((x) => x.failedIds.includes(id)).length,
+          missing: mine.filter((x) => x.missingIds.includes(id)).length,
+        }))
+        .sort((a, b) => b.failed + b.missing - (a.failed + a.missing)),
+    };
+  });
+  return { sessionDate, hits, heldOthers, examined: tickers.length, dyYears, funnel };
+}
+
+/** The list for the daily email: the 10 best, in the digest's format. */
+export async function dipScreenForDigest(db: Db, sessionDate: string): Promise<ScreenResult> {
+  const s = await runDipScreen(db, sessionDate);
+  const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
+  return {
+    ruleSetName: "comprar na queda",
+    provisional: false,
+    ruleLabels: [],
+    hits: s.hits.slice(0, 10).map((x) => ({
+      ticker: x.metrics.ticker,
+      kind: x.metrics.kind,
+      close: x.metrics.close,
+      score: x.score,
+      reasons: [
+        ...(x.metrics.drawdown52w !== null
+          ? [`${pct(x.metrics.drawdown52w)} da máxima de 52 semanas`]
+          : []),
+        ...(x.metrics.dividendYield12m !== null
+          ? [`DY 12m ${pct(x.metrics.dividendYield12m)}`]
+          : []),
+        ...(x.metrics.bazinCeiling !== null && x.metrics.close > 0
+          ? [`${pct(1 - x.metrics.close / x.metrics.bazinCeiling)} abaixo do teto de Bazin`]
+          : []),
+        ...(x.specificFall ? ["caiu bem mais que o BOVA11"] : []),
+        ...(x.held ? ["já na carteira"] : []),
+      ],
+    })),
+    skipped: 0,
+    excludedHeld: 0,
+  };
+}

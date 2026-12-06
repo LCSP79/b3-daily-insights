@@ -153,6 +153,7 @@ Auto-generated from corporate-actions data × quantity held at the ex-date, with
 Source: the owner's workbook `Simulacao_CDI_100_porcento_v8.xlsx` (analysed 06/12/2026). Its logic moves into the app; the spreadsheet stops being the record.
 
 - **Cash-flow ledger** (`cash_flows`): dated aportes and retiradas per account (XP, Binance), imported once from the workbook's "Transações" sheet (98 rows, net R$ 249.981,75 up to 04/12/2026), then maintained in the admin. Fixes the workbook's fixed `$E$2:$E$98` ranges that silently ignore rows added later.
+- _Update 2026-12-06:_ fixed income is valued from XP's last figure accrued by % CDI afterwards, not from the principal (see docs/decisions.md, Phase 3).
 - **Daily total portfolio**, computed, not typed: B3 holdings + crypto (already in the app) + **fixed income accrued daily** (principal × Π(1 + CDI_d × % contracted), from `fixed_income_seed.csv` principals and BCB SGS series 12) + account cash (manual field until a source exists). Stored as a daily snapshot.
 - **CDI shadow portfolio**: every net flow invested on its date at 100% of the daily CDI (BCB SGS 12). Label it **bruto** (the workbook calls it "CDI-NET" but applies no tax).
 - **Metrics** (dashboard + daily email line): gain = total − net contributions; "% do CDI" = gain ÷ shadow gain (the workbook's metric, kept for continuity); **XIRR of the portfolio vs XIRR of the shadow** (fairer with large recent flows); AUD reserve = total × BRL→AUD (BCB PTAX) ÷ monthly cost, default **A$ 6.000**, alert in the email below **6 months** (both editable).

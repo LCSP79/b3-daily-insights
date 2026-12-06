@@ -16,6 +16,9 @@ import { addDays } from "@/core/calendar";
 import {
   DigestForms,
   ImportSeedForm,
+  RefreshBcbForm,
+  RefreshCashHistoryForm,
+  RefreshCvmForm,
   IngestDayForm,
   IngestYearForm,
   RefreshEventsForm,
@@ -86,9 +89,39 @@ async function AdminContent() {
       <section className="card">
         <h2>1. Carteira</h2>
         <p className="muted">
-          Importa as operações da XP do arquivo inicial. Pode repetir: nada é duplicado.
+          Importa as operações da XP e da Binance, os aportes e retiradas, a renda fixa e as
+          posições anotadas na planilha. Pode repetir: nada é duplicado.
         </p>
         <ImportSeedForm />
+      </section>
+
+      <section className="card">
+        <h2>Banco Central</h2>
+        <p className="muted">
+          CDI diário, dólar australiano (PTAX) e a expectativa da Selic no Focus. O job diário já
+          atualiza sozinho; use o botão para carregar a primeira vez.
+        </p>
+        <RefreshBcbForm />
+      </section>
+
+      <section className="card">
+        <h2>Histórico de proventos</h2>
+        <p className="muted">
+          Para a regra &quot;pagou proventos em 4 dos últimos 5 anos&quot;. Carrega as empresas com
+          liquidez e as da carteira; cada clique processa por até 4 minutos. O job diário completa o
+          resto sozinho.
+        </p>
+        <RefreshCashHistoryForm />
+      </section>
+
+      <section className="card">
+        <h2>Balanços da CVM</h2>
+        <p className="muted">
+          Para P/L, P/VP, EV/EBITDA e as regras de saúde: os balanços anuais (DFP) dos últimos 5
+          anos e os trimestrais (ITR) deste ano. Cada clique processa até uns 3 minutos; clique de
+          novo se faltar algum arquivo. O job diário atualiza os trimestrais toda semana.
+        </p>
+        <RefreshCvmForm />
       </section>
 
       <section className="card">

@@ -68,3 +68,31 @@ The scaffold ships with `cacheComponents: true`. Route-segment `dynamic` config 
 Magic-link sessions need a token store, so Auth.js uses the MongoDB adapter (`users`, `accounts`, `sessions`, `verification_tokens` collections). The `signIn` callback rejects any email not in `ALLOWED_EMAILS`, both before sending the link and when it is used. Auth.js v5 is still published as beta; pin the exact version and review on upgrade.
 
 Email provider: **Resend proposed, pending owner approval.** For the pilot, mail can be sent from Resend's test sender to the owner's own address only; a verified sending domain is needed later.
+
+## Phase 3: valuation, CDI and projection (2026-12-06)
+
+- **Fixed income is valued from XP's last figure**, accrued by the contracted % of CDI after that date. Accruing each lot from its principal since the application date came out ~0.6% above XP for every lot (R$ 1.113 in total on 04/12/2026); the cause is not known yet, so that method is not used.
+- **CDI shadow** reproduces the owner's workbook: value at the end of business day d = previous value × (1 + CDI_d) + net flow of d. Gross, no income tax. Checked against the workbook to within R$ 1 (R$ 279.633,99 on 04/12/2026). The workbook's CDI sheet had a few weekend rows that its own formulas skipped; the test fixture drops them.
+- **"% do CDI"** follows the workbook: portfolio gain ÷ CDI-shadow gain. TIR (XIRR) is shown beside it.
+- **Real-value history**: the 26 totals typed in the workbook (from 08/06/2026) are imported as "manual"; from now on the daily job stores the app's computed total. A manual figure is never overwritten.
+- **Projection**: monthly compounding at the scenario's annual rate, then the month's contribution. Scenarios: Focus (median Selic per year − 0,10 p.p., last year held) and a fixed 13,65%. May's R$ 60.000 replaces that month's R$ 10.000 until the owner confirms otherwise (`OWNER_PLAN.yearly.mode`).
+- **Charts are hand-built SVG** (no chart library): small, server-rendered data, client hover layer. Palette is the dataviz reference instance, validated light and dark.
+
+## Buy-the-dip rules approved (2026-12-06)
+
+The owner approved the proposed rules (src/core/dip.ts). Price, liquidity and proventos rules apply now. The CVM health rules (profit, ROE, net debt/EBITDA, margin, P/L vs history) and FII P/VP are listed as pending and do not filter yet. The page shows every asset that passes, plus the holdings that do not, with the reasons. The email shows the 10 best. Proventos receivable count gross in the total, as XP does; checked on XP's screen on 06/12/2026 (R$ 201,84 + R$ 66,89).
+
+## Long proventos history for "paid in 4 of the last 5 years" (2026-12-06)
+
+B3's company "supplement" keeps only about 12 months of cash distributions (probed: PETR, BBAS, ITSA, TAEE, CMIG, VALE, BBSE, CSMG), so every stock failed the 4-of-5-years rule while FIIs (12-month rule) passed. B3's cash-dividend list (`GetListedCashDividends`, keyed by trading name, found via `GetInitialCompanies`) goes back to 2004–2007. The app stores, per issuer, the years with a cash event (refreshed every 30 days) for liquid stocks and holdings. Until an issuer is loaded, the rule shows "sem dados" instead of failing.
+
+## Dividend figures checked against B3 and other sites (2026-12-06)
+
+- DY 12 months follows the common definition (Status Invest, Investidor10, Mais Retorno): proventos (dividends, JCP, rendimentos, extraordinary included) with ex-date in the last 12 months ÷ today's price.
+- Old per-share amounts and prices are brought to today's share basis using the ticker's own splits, reverse splits and bonuses (the B3 supplement keeps those for decades). Without this, BBAS3's 2:1 split in 2024 doubled the 5-year average and the Bazin price.
+- Year-end prices are the last session found in December (B3 skips the last business day of the year, so a fixed date missed 2022 and 2023).
+- B3's long list sometimes shows two identical rows for one date (CEMIG, Grendene). They are kept, as B3 publishes them.
+
+## Bazin ceiling is a rule and drives the stock ranking (2026-12-06)
+
+Owner's choice: stocks must trade below Décio Bazin's ceiling price (average cash per share of the last 5 closed years ÷ 6%, in today's share basis). Stock score = margin to the ceiling + fall from the 52-week high; FIIs keep fall + DY 12m.

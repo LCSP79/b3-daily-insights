@@ -15,6 +15,8 @@ export interface Quote {
 
 export interface PositionRow {
   ticker: string;
+  /** Broker account (XP, Binance). */
+  account: string;
   assetClass: string;
   quantity: number;
   avgCost: number;
@@ -106,6 +108,7 @@ export function buildDailyPosition(input: DailyPositionInput): DailyPosition {
 
       return {
         ticker: p.ticker,
+        account: p.account,
         assetClass: p.assetClass,
         quantity: p.quantity,
         avgCost: p.avgCost,

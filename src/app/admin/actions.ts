@@ -16,9 +16,18 @@ import {
   refreshTickers,
   sendDigest,
 } from "@/server/jobs";
-import { loadTransactions } from "@/server/store";
+import { latestQuoteDate, loadTransactions } from "@/server/store";
+import { refreshCashHistory } from "@/server/opportunities";
+import { refreshCvm } from "@/server/cvm";
 import { ownerEmail } from "@/server/email";
 import { ingestCrypto } from "@/server/crypto";
+import {
+  buildDashboard,
+  importPhase3Seeds,
+  refreshBcb,
+  snapshotValuation,
+} from "@/server/portfolio";
+import { dateInZone } from "@/core/calendar";
 
 export interface ActionState {
   ok: boolean;
@@ -58,9 +67,20 @@ export async function importSeedAction(): Promise<ActionState> {
       };
     }
     const pending = r.pending.map((p) => p.ticker).join(", ");
+    const seed = (name: string) => readFile(join(process.cwd(), "data/seed", name), "utf8");
+    const p3 = await importPhase3Seeds(await getDb(), {
+      cashFlows: await seed("cash_flows_seed.csv"),
+      fixedIncome: await seed("fixed_income_seed.csv"),
+      valuations: await seed("valuations_seed.csv"),
+      receivables: await seed("receivables_seed.csv"),
+    });
     return {
       ok: true,
-      message: `${r.inserted} operações novas importadas, ${r.existing} já existiam.`,
+      message:
+        `${r.inserted} operações novas importadas, ${r.existing} já existiam. ` +
+        `Aportes e retiradas: ${p3.flows.inserted} novos, ${p3.flows.existing} já existiam. ` +
+        `Renda fixa: ${p3.lots} títulos. Posições anotadas na planilha: ${p3.valuations}. ` +
+        `Proventos a receber de ações já vendidas: ${p3.receivables}.`,
       detail: pending ? `Aguardando dados (quantidade/preço): ${pending}.` : undefined,
     };
   } catch (err) {
@@ -198,6 +218,73 @@ export async function refreshEventsAction(): Promise<ActionState> {
         `Lote: ${batch.ok + batch.empty} de ${batch.batch} emissores, ${batch.events} eventos.` +
         (errors.length ? ` ${errors.length} falharam (tentam de novo no próximo lote).` : ""),
       detail: errors.length ? errors.map((e) => `${e.code}: ${e.message}`).join("\n") : undefined,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function refreshBcbAction(): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const db = await getDb();
+    const r = await refreshBcb(db, dateInZone(new Date(), "America/Sao_Paulo"));
+    const dashboard = await buildDashboard(db);
+    if (dashboard) await snapshotValuation(db, dashboard);
+    const focus = r.focus
+      ? ` Focus de ${formatDate(r.focus.asOf)}: Selic ` +
+        Object.entries(r.focus.byYear)
+          .slice(0, 5)
+          .map(([y, v]) => `${y} ${v.toString().replace(".", ",")}%`)
+          .join(", ") +
+        "."
+      : "";
+    return {
+      ok: r.errors.length === 0,
+      message: `CDI: ${r.cdi} dias gravados. Dólar australiano: ${r.aud} dias.${focus}`,
+      detail: r.errors.length ? r.errors.join("\n") : undefined,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function refreshCashHistoryAction(): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const db = await getDb();
+    const session = (await latestQuoteDate(db)) ?? sessionToReport(new Date());
+    const r = await refreshCashHistory(db, session, { deadline: Date.now() + 240_000 });
+    return {
+      ok: r.errors.length === 0,
+      message:
+        `Histórico de proventos (5 anos): ${r.done} empresas carregadas agora; ` +
+        `${r.total - r.remaining} de ${r.total} com liquidez prontas.` +
+        (r.remaining ? ` Faltam ${r.remaining}: clique de novo.` : ""),
+      detail: r.errors.length ? r.errors.slice(0, 10).join("\n") : undefined,
+    };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function refreshCvmAction(): Promise<ActionState> {
+  try {
+    await requireOwner();
+    const db = await getDb();
+    const r = await refreshCvm(db, dateInZone(new Date(), "America/Sao_Paulo"), {
+      deadline: Date.now() + 200_000,
+    });
+    const lines = r.done.map(
+      (d) =>
+        `${d.kind} ${d.year}: ${d.status === "ok" ? `${d.filings} balanços` : d.status}${d.message ? ` (${d.message})` : ""}`,
+    );
+    return {
+      ok: r.done.every((d) => d.status !== "error"),
+      message: r.done.length
+        ? `Balanços da CVM carregados.${r.remaining ? ` Faltam ${r.remaining} arquivos: clique de novo.` : " Tudo em dia."}`
+        : "Balanços da CVM já estão em dia.",
+      detail: lines.join("\n") || undefined,
     };
   } catch (err) {
     return fail(err);

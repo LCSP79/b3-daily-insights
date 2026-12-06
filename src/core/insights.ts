@@ -64,6 +64,12 @@ export interface MarketContext {
   }[];
   /** Today's date for look-ahead windows (B3 local). Defaults to session date. */
   today?: string;
+  /**
+   * Whole portfolio value, including fixed income and cash. When given, the
+   * per-asset concentration is measured against it instead of against the
+   * B3 and crypto holdings alone.
+   */
+  portfolioTotal?: number;
 }
 
 type Rule = (report: DailyPosition, ctx: MarketContext, cfg: InsightConfig) => Insight[];
@@ -108,21 +114,25 @@ const vsAverageCost: Rule = (report, _ctx, cfg) => {
   return out;
 };
 
-const concentration: Rule = (report, _ctx, cfg) => {
+const concentration: Rule = (report, ctx, cfg) => {
   const out: Insight[] = [];
   const countByClass = new Map<string, number>();
   for (const r of report.rows)
     countByClass.set(r.assetClass, (countByClass.get(r.assetClass) ?? 0) + 1);
 
+  const total = ctx.portfolioTotal && ctx.portfolioTotal > 0 ? ctx.portfolioTotal : null;
   for (const r of report.rows) {
-    if (r.weight > cfg.maxWeightInPortfolio) {
+    const weight = total ? r.marketValue / total : r.weight;
+    if (weight > cfg.maxWeightInPortfolio) {
       out.push({
         id: `conc-portfolio:${r.ticker}`,
         rule: "concentration-portfolio",
         ticker: r.ticker,
         severity: "attention",
-        score: r.weight,
-        text: `${r.ticker} é ${formatPct(r.weight)} da carteira, acima do limite de concentração por ativo.`,
+        score: weight,
+        text: total
+          ? `${r.ticker} é ${formatPct(weight)} do patrimônio total, acima do limite de concentração por ativo.`
+          : `${r.ticker} é ${formatPct(weight)} da carteira de renda variável, acima do limite de concentração por ativo.`,
       });
     }
     const n = countByClass.get(r.assetClass) ?? 0;
