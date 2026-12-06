@@ -312,6 +312,8 @@ export interface Valuation {
   plAvg5: number | null;
   /** Closed years with a profit, of those with data. */
   profitableYears: number | null;
+  /** Price × every share of the company (all classes at this ticker's price). */
+  marketCap: number | null;
 }
 
 /**
@@ -378,5 +380,6 @@ export function valuation(
     netMargin3y: margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : null,
     plAvg5: pls.length >= 3 ? pls.reduce((a, b) => a + b, 0) / pls.length : null,
     profitableYears: withData.length ? withData.filter((a) => (a.netIncome ?? 0) > 0).length : null,
+    marketCap,
   };
 }

@@ -1,0 +1,38 @@
+name: Screen export
+
+# Prints the day's Oportunidades analysis (every stock and FII examined) as
+# CSV in the job log, for studying the rules offline. Run by hand only.
+# The repository is public, so the log is too: the export holds public
+# market figures and nothing about the owner's holdings.
+#
+# Needs the same settings as the daily workflow: secret JOB_SECRET and
+# variable APP_URL.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Call /api/jobs/screen-export
+        env:
+          JOB_SECRET: ${{ secrets.JOB_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$JOB_SECRET" ] || [ -z "$APP_URL" ]; then
+            echo "JOB_SECRET secret or APP_URL variable is not set" >&2
+            exit 1
+          fi
+          code=$(curl -sS -o screen.csv -D headers.txt -w "%{http_code}" --max-time 320 \
+            -X POST -H "Authorization: Bearer $JOB_SECRET" \
+            "$APP_URL/api/jobs/screen-export")
+          echo "HTTP $code"
+          grep -i "^x-session-date" headers.txt || true
+          echo "----- BEGIN CSV -----"
+          cat screen.csv
+          echo "----- END CSV -----"
+          test "$code" = "200"

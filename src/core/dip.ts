@@ -49,6 +49,10 @@ export interface DipMetrics {
   returnYtd: number | null;
   return12m: number | null;
   return24m?: number | null;
+  /** Beta of daily returns against BOVA11 over the last two years. */
+  beta2y?: number | null;
+  /** Wilder's relative strength index of the last 14 sessions (0–100). */
+  rsi14?: number | null;
 }
 
 export interface DipFundamentals {
@@ -68,6 +72,8 @@ export interface DipFundamentals {
   netMargin3y: number | null;
   plAvg5: number | null;
   profitableYears: number | null;
+  /** Price × every share of the company; absent in screens cached before it. */
+  marketCap?: number | null;
 }
 
 export interface DipRule {

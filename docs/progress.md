@@ -134,3 +134,7 @@ Hovering a column title in Oportunidades now shows, under the formula, what the 
 ### Where the result comes from (06/12/2026)
 
 The Painel's "Resultado sobre o que você aportou" box now opens a breakdown: the gain of today's positions over the average price, the renda fixa yield, every provento received or receivable (also of assets already sold), the result of past sales, the fees, and a last line with what the records do not explain (taxes, IR on JCP, money that reached an asset outside the imported aportes). The parts add up to the result, and a note explains why the "Vs. preço médio" column of the class table is smaller.
+
+### Market value, beta, RSI and a CSV export (06/12/2026)
+
+Oportunidades gained three columns: the company's market value, its beta against the Ibovespa over two years (how much it swings with the market) and the 14-day relative strength index (whether it rose or fell too fast). The day's whole analysis can also be exported as CSV through the "Screen export" workflow, run by hand on GitHub. It holds public market figures only, nothing about the owner's holdings, because the repository and its logs are public. The export feeds a statistical study of other strategies' picks (first: Investing's "Ações Baratas do Brasil").

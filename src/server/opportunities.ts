@@ -1,5 +1,6 @@
 import type { Db } from "mongodb";
 import { adjustSeries, periodReturn, rangeOver } from "@/core/adjust";
+import { betaOf, rsiWilder } from "@/core/stats";
 import { addDays, nextTradingDay, previousTradingDay, tradingDaysBetween } from "@/core/calendar";
 import { issuerCode, type CorporateEvent } from "@/core/corporate-events";
 import {
@@ -386,6 +387,8 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
       return6m: r(addDays(sessionDate, -182)),
       returnYtd: r(yearEnd),
       return12m: r(yearAgo),
+      beta2y: adj.length && bench.length ? betaOf(adj, bench, addDays(sessionDate, -730)) : null,
+      rsi14: adj.length ? rsiWilder(adj.slice(-150).map((b) => b.adjClose)) : null,
       // Null when the history does not reach two years back.
       return24m:
         adj.length && adj[0]!.date <= addDays(sessionDate, -730)
@@ -542,7 +545,7 @@ export async function runDipScreen(db: Db, sessionDate: string): Promise<DipScre
 }
 
 /** Bump when the screen's output changes shape or rules, to drop cached copies. */
-const SCREEN_VERSION = 3;
+const SCREEN_VERSION = 4;
 
 /**
  * The screen for a session, computed once and kept in the database: the
