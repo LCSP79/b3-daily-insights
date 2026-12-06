@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { MobileSort } from "./MobileSort";
 import {
   classLabel,
   formatBRL,
@@ -137,8 +138,17 @@ export function HoldingsTable({ rows, classes }: Props) {
           </button>
         ) : null}
       </div>
+      <MobileSort
+        options={[
+          { value: "", label: "Agrupar por tipo" },
+          ...COLUMNS.map((c) => ({ value: c.key, label: c.label })),
+        ]}
+        value={sort?.key ?? ""}
+        dir={sort?.dir ?? -1}
+        onChange={(v, dir) => setSort(v === "" ? null : { key: v as Key, dir })}
+      />
       <div className="scroll-x">
-        <table className="num sortable">
+        <table className="num sortable cards">
           <thead>
             <tr>
               {COLUMNS.map((c) => (
@@ -237,52 +247,72 @@ function GroupRows(props: {
   return (
     <>
       <tr className={props.total ? "sub total" : "sub"}>
-        <td colSpan={5}>
+        <td colSpan={5} className="group-label">
           <span className="sticky-label">{props.label}</span>
         </td>
-        <td className="n">{formatBRL(props.value)}</td>
-        <td className={`n ${sign(props.pnl)}`}>{formatSignedBRL(props.pnl)}</td>
-        <td className={`n ${sign(props.pnlPct)}`}>
+        <td data-label={COLUMNS[5].label} className="n">
+          {formatBRL(props.value)}
+        </td>
+        <td data-label={COLUMNS[6].label} className={`n ${sign(props.pnl)}`}>
+          {formatSignedBRL(props.pnl)}
+        </td>
+        <td data-label={COLUMNS[7].label} className={`n ${sign(props.pnlPct)}`}>
           {props.pnlPct !== null ? formatSignedPct(props.pnlPct) : "—"}
         </td>
-        <td className="n">{props.income > 0 ? formatBRL(props.income) : "—"}</td>
-        <td className={`n ${sign(props.pnl + props.income)}`}>
+        <td data-label={COLUMNS[8].label} className="n">
+          {props.income > 0 ? formatBRL(props.income) : "—"}
+        </td>
+        <td data-label={COLUMNS[9].label} className={`n ${sign(props.pnl + props.income)}`}>
           {formatSignedBRL(props.pnl + props.income)}
         </td>
-        <td className={`n ${sign(props.pnl + props.income)}`}>
+        <td data-label={COLUMNS[10].label} className={`n ${sign(props.pnl + props.income)}`}>
           {props.cost > 0 ? formatSignedPct((props.pnl + props.income) / props.cost) : "—"}
         </td>
-        <td className="n">{formatPct(props.weight)}</td>
+        <td data-label={COLUMNS[11].label} className="n">
+          {formatPct(props.weight)}
+        </td>
       </tr>
       {props.rows.map((r) => (
         <tr key={`${r.account}-${r.ticker}`}>
-          <td>
+          <td data-label={COLUMNS[0].label}>
             <Link href={`/ativo/${r.ticker}`}>{r.ticker}</Link>
           </td>
-          <td className="n">{formatQty(r.quantity)}</td>
-          <td className="n">{formatBRL(r.avgCost)}</td>
-          <td className="n">
+          <td data-label={COLUMNS[1].label} className="n">
+            {formatQty(r.quantity)}
+          </td>
+          <td data-label={COLUMNS[2].label} className="n">
+            {formatBRL(r.avgCost)}
+          </td>
+          <td data-label={COLUMNS[3].label} className="n">
             {r.close !== null ? formatBRL(r.close) : "—"}
             {r.stalePrice && r.priceDate ? (
               <span className="muted"> ({formatDate(r.priceDate)})</span>
             ) : null}
           </td>
-          <td className={`n ${sign(r.dayChangePct)}`}>
+          <td data-label={COLUMNS[4].label} className={`n ${sign(r.dayChangePct)}`}>
             {r.dayChangePct !== null ? formatSignedPct(r.dayChangePct) : "—"}
           </td>
-          <td className="n">{formatBRL(r.marketValue)}</td>
-          <td className={`n ${sign(r.pnl)}`}>{r.pnl !== null ? formatSignedBRL(r.pnl) : "—"}</td>
-          <td className={`n ${sign(r.pnlPct)}`}>
+          <td data-label={COLUMNS[5].label} className="n">
+            {formatBRL(r.marketValue)}
+          </td>
+          <td data-label={COLUMNS[6].label} className={`n ${sign(r.pnl)}`}>
+            {r.pnl !== null ? formatSignedBRL(r.pnl) : "—"}
+          </td>
+          <td data-label={COLUMNS[7].label} className={`n ${sign(r.pnlPct)}`}>
             {r.pnlPct !== null ? formatSignedPct(r.pnlPct) : "—"}
           </td>
-          <td className="n">{r.incomeReceived > 0 ? formatBRL(r.incomeReceived) : "—"}</td>
-          <td className={`n ${sign(totalReturn(r))}`}>
+          <td data-label={COLUMNS[8].label} className="n">
+            {r.incomeReceived > 0 ? formatBRL(r.incomeReceived) : "—"}
+          </td>
+          <td data-label={COLUMNS[9].label} className={`n ${sign(totalReturn(r))}`}>
             {totalReturn(r) !== null ? formatSignedBRL(totalReturn(r)!) : "—"}
           </td>
-          <td className={`n ${sign(totalReturnPct(r))}`}>
+          <td data-label={COLUMNS[10].label} className={`n ${sign(totalReturnPct(r))}`}>
             {totalReturnPct(r) !== null ? formatSignedPct(totalReturnPct(r)!) : "—"}
           </td>
-          <td className="n">{formatPct(props.weightOf(r))}</td>
+          <td data-label={COLUMNS[11].label} className="n">
+            {formatPct(props.weightOf(r))}
+          </td>
         </tr>
       ))}
     </>

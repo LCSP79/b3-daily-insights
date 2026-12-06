@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { MobileSort } from "@/components/MobileSort";
 import { classLabel, formatBRL, formatPct, formatSignedPct } from "@/core/format";
 
 export interface OpportunityRow {
@@ -585,8 +586,16 @@ export function OpportunitiesTable({
           </div>
         </details>
       </div>
+      <MobileSort
+        options={columns
+          .filter((c) => c.key !== "why")
+          .map((c) => ({ value: c.key, label: c.label }))}
+        value={sort.key}
+        dir={sort.dir}
+        onChange={(v, dir) => setSort({ key: v, dir })}
+      />
       <div className="scroll-x">
-        <table className="num sortable">
+        <table className="num sortable cards">
           <thead>
             <tr>
               {columns.map((c) => (
@@ -659,7 +668,11 @@ function Row({ r, columns }: { r: OpportunityRow; columns: Column[] }) {
   return (
     <tr>
       {columns.map((c) => (
-        <td key={c.key} className={c.numeric ? "n" : c.key === "why" ? "wrap" : undefined}>
+        <td
+          key={c.key}
+          className={c.numeric ? "n" : c.key === "why" ? "wrap" : undefined}
+          data-label={c.label}
+        >
           {c.render(r)}
         </td>
       ))}
